@@ -13,7 +13,7 @@ interface Persisted {
   preamp: number;
   gains: number[];
   presetName: string | null;
-  // Parametric EQ (Pro feature)
+  // Parametric EQ
   eqMode?: EqMode;
   paramEqEnabled?: boolean;
   paramEqPreamp?: number;
@@ -92,7 +92,7 @@ export async function restoreState() {
   if (Array.isArray(data.gains)) ps.setAllGains(data.gains);
   // setPreamp/setAllGains mark the EQ "Custom"; restore the real preset name last.
   usePlayerStore.setState({ presetName: data.presetName ?? null });
-  // Restore parametric EQ (Pro feature). Defaults are safe values if absent.
+  // Restore parametric EQ. Defaults are safe values if absent.
   if (data.eqMode) ps.setEqMode(data.eqMode);
   if (data.paramEqEnabled !== undefined) ps.setParamEqEnabled(data.paramEqEnabled);
   if (typeof data.paramEqPreamp === "number") ps.setParamEqPreamp(data.paramEqPreamp);

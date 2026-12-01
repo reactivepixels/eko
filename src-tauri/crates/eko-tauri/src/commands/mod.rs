@@ -1,7 +1,7 @@
 //! Thin `#[tauri::command]` wrappers over `eko_core`.
 //!
 //! Permitted in a wrapper: unwrapping `tauri::State` / `tauri::AppHandle`, resolving a
-//! path or a licence tier from the `AppHandle` (things `eko-core` cannot see), and
+//! path from the `AppHandle` (things `eko-core` cannot see), and
 //! forwarding the arguments.
 //!
 //! Forbidden: error mapping, defaulting, branching on argument *values*, type
@@ -13,10 +13,7 @@
 //! catch it.
 
 pub mod engine;
-#[cfg(feature = "pro")]
-pub mod license;
 pub mod metadata;
-#[cfg(feature = "pro")]
 pub mod offline;
 pub mod player;
 pub mod signal;

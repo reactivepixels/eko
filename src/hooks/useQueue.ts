@@ -1,6 +1,6 @@
 import { usePlayerStore } from "../store/usePlayerStore";
 import { useUiStore } from "../store/useUiStore";
-import { offlineTrackMenuItems } from "@pro";
+import { offlineTrackMenuItems } from "../offline/offlineMenu";
 import { coverAt } from "../subsonic/nativeSubsonic";
 import type { Track } from "../types";
 import type { MenuItem } from "../player/ContextMenu";
@@ -26,10 +26,9 @@ export function useQueue() {
     coverUrl: (t: Track, size: number) => coverAt(t.coverUrl, size),
     rowMenuItems: (id: string, i: number): MenuItem[] => [
       { label: "Play now", onSelect: () => void usePlayerStore.getState().playAt(i) },
-      // Offline caching, from `@pro`. The free build's `@pro` is the stub, which returns
-      // `[]` — separator included — so nothing appears and this file needs no license
-      // check. The helper decides for itself: server tracks only, and never for a local
-      // file, which has no `subsonicId` and nothing to download.
+      // Offline caching. The helper decides for itself: server tracks only, and never for a
+      // local file, which has no `subsonicId` and nothing to download. It contributes its own
+      // leading separator, so it returns `[]` (separator included) when there is nothing to show.
       ...offlineTrackMenuItems(tracks[i]),
       { separator: true },
       {

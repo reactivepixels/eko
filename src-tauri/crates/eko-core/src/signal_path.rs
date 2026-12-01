@@ -15,14 +15,11 @@
 //! Playback is reported bit-perfect only when NONE of five modifiers is engaged:
 //! EQ, volume attenuation, ReplayGain, engine resampling, OS-device resampling.
 //!
-//! ## Free, and ungated on purpose
-//!
-//! The seal must be derivable in both the free and the Pro build, so nothing here is
-//! behind `feature = "pro"` — including [`ParamFilter`], which mirrors the Pro
-//! `pro::param_eq::ParamBandType`. `param_band_touches_signal_agrees_with_pro_param_band`
-//! pins the two together in Pro builds so the mirror cannot drift.
+//! [`ParamFilter`] mirrors `param_eq::ParamBandType` in a reduced wire shape.
+//! `param_band_touches_signal_agrees_with_param_band` pins the two together so the
+//! mirror cannot drift.
 
-use crate::engine::EngineStatus;
+use crate::engine::{EngineStatus, EqMode};
 
 // ── The bit-perfect contract ──────────────────────────────────────────────────
 
@@ -91,24 +88,9 @@ impl From<&EngineStatus> for StreamInfo {
     }
 }
 
-/// Which EQ is routed to the DSP path, as the seal sees it.
-///
-/// A free mirror of `engine::EqMode`, whose `Parametric` variant is `feature = "pro"`.
-/// Both variants exist in both builds so a free build can still deserialize — and
-/// still report — a parametric configuration honestly.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum SealEqMode {
-    /// 10-band graphic EQ (the free / default mode).
-    #[default]
-    Graphic,
-    /// N-band parametric EQ (Pro).
-    Parametric,
-}
-
 /// Filter type of one parametric band, as the seal sees it.
 ///
-/// A free mirror of `pro::param_eq::ParamBandType`; the names match the TypeScript
+/// A mirror of `param_eq::ParamBandType`; the names match the TypeScript
 /// `ParamBandType` union so the wire shape is unchanged.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -145,7 +127,7 @@ pub struct ParamBandState {
 ///
 /// Low-pass, high-pass and notch always colour the signal regardless of gain; the
 /// peaking and shelf types only do so at a non-zero gain. Mirrors
-/// `pro::param_eq::ParamBand::is_active`.
+/// `param_eq::ParamBand::is_active`.
 pub fn param_band_touches_signal(b: &ParamBandState) -> bool {
     if !b.enabled {
         return false;
@@ -164,7 +146,7 @@ pub fn param_band_touches_signal(b: &ParamBandState) -> bool {
 #[serde(rename_all = "camelCase")]
 pub struct EqState {
     /// Which EQ is routed to the DSP path.
-    pub mode: SealEqMode,
+    pub mode: EqMode,
     /// Graphic EQ on/off.
     pub enabled: bool,
     /// Graphic EQ pre-amp, in dB.
@@ -187,10 +169,10 @@ impl EqState {
     /// signal (see [`param_band_touches_signal`]).
     pub fn active(&self) -> bool {
         match self.mode {
-            SealEqMode::Graphic => {
+            EqMode::Graphic => {
                 self.enabled && (self.preamp != 0.0 || self.gains.iter().any(|&g| g != 0.0))
             }
-            SealEqMode::Parametric => {
+            EqMode::Parametric => {
                 self.param_enabled
                     && (self.param_preamp != 0.0
                         || self.param_bands.iter().any(param_band_touches_signal))
@@ -1090,7 +1072,7 @@ mod tests {
     fn an_engaged_but_unrouted_eq_does_not_break_the_seal() {
         // Parametric EQ fully engaged, but the graphic EQ is the routed mode.
         let mut i = clean_input();
-        i.eq.mode = SealEqMode::Graphic;
+        i.eq.mode = EqMode::Graphic;
         i.eq.param_enabled = true;
         i.eq.param_preamp = -6.0;
         i.eq.param_bands = vec![ParamBandState {
@@ -1101,12 +1083,12 @@ mod tests {
         assert!(derive(&i).pure, "an unrouted EQ touches nothing");
 
         // Route it and the seal breaks.
-        i.eq.mode = SealEqMode::Parametric;
+        i.eq.mode = EqMode::Parametric;
         assert_eq!(derive(&i).seal_label, "EQ");
 
         // The reverse: graphic engaged while parametric is routed.
         let mut i = clean_input();
-        i.eq.mode = SealEqMode::Parametric;
+        i.eq.mode = EqMode::Parametric;
         i.eq.enabled = true;
         i.eq.preamp = -6.0;
         assert!(derive(&i).pure);
@@ -1157,12 +1139,11 @@ mod tests {
         }
     }
 
-    /// The free [`ParamFilter`] mirror must agree with the Pro band type it mirrors.
+    /// The [`ParamFilter`] mirror must agree with the band type it mirrors.
     /// If a filter type is ever added to one and not the other, this fails.
-    #[cfg(feature = "pro")]
     #[test]
-    fn param_band_touches_signal_agrees_with_pro_param_band() {
-        use crate::pro::param_eq::{ParamBand, ParamBandType};
+    fn param_band_touches_signal_agrees_with_param_band() {
+        use crate::param_eq::{ParamBand, ParamBandType};
 
         let pairs = [
             (ParamFilter::Peaking, ParamBandType::Peaking),
@@ -1172,16 +1153,16 @@ mod tests {
             (ParamFilter::HighPass, ParamBandType::HighPass),
             (ParamFilter::Notch, ParamBandType::Notch),
         ];
-        for (free, pro) in pairs {
+        for (mirror, band_type) in pairs {
             for gain in [0.0f32, 3.0, -3.0] {
                 for enabled in [true, false] {
                     let seal = param_band_touches_signal(&ParamBandState {
-                        filter_type: free,
+                        filter_type: mirror,
                         gain_db: f64::from(gain),
                         enabled,
                     });
                     let engine = ParamBand {
-                        filter_type: pro,
+                        filter_type: band_type,
                         freq: 1000.0,
                         gain_db: gain,
                         q: 1.0,
@@ -1190,7 +1171,7 @@ mod tests {
                     .is_active();
                     assert_eq!(
                         seal, engine,
-                        "seal and engine disagree for {free:?} gain={gain} enabled={enabled}"
+                        "seal and engine disagree for {mirror:?} gain={gain} enabled={enabled}"
                     );
                 }
             }
@@ -1386,7 +1367,7 @@ mod tests {
             "replaygainMode": "album"
         });
         let input: SealInput = serde_json::from_value(json).unwrap();
-        assert_eq!(input.eq.mode, SealEqMode::Parametric);
+        assert_eq!(input.eq.mode, EqMode::Parametric);
         assert_eq!(input.eq.param_bands[0].filter_type, ParamFilter::HighPass);
         let p = derive(&input);
         assert_eq!(p.seal_label, "EQ", "the high-pass alone breaks the seal");

@@ -6,7 +6,7 @@ import { SleepTimerControl } from "./SleepTimerControl";
 import { useNowPlaying } from "../hooks/useNowPlaying";
 
 /**
- * Generic transport footer — same layout/chrome as TransportBar, but the controls, seek, meter
+ * Generic transport footer: same layout/chrome as TransportBar, but the controls, seek, meter
  * and volume are SLOTS resolved to the active preset's variant. Now-playing, lyrics/sleep/queue
  * are shared chrome, token-skinned by palette.
  */
@@ -24,7 +24,7 @@ export function TransportShell() {
         title="Now Playing"
         role="button"
         tabIndex={0}
-        aria-label="Now Playing — open deck view"
+        aria-label="Now Playing: open deck view"
         onKeyDown={(e) => (e.key === "Enter" || e.key === " " ? np.openDeck() : undefined)}
       >
         <div className="art" aria-hidden="true">

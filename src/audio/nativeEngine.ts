@@ -132,8 +132,7 @@ export interface NowPlaying {
 
 /** Where a queued track's audio comes from. Mirrors the Rust `ItemMedia` enum. */
 export type ItemMedia =
-  | { kind: "file"; path: string }
-  | { kind: "remote"; id: string; server: string };
+  { kind: "file"; path: string } | { kind: "remote"; id: string; server: string };
 
 /** One slot in the engine's play queue. Mirrors the Rust `QueueItem` struct. */
 export interface QueueItem {
@@ -207,7 +206,7 @@ export const nativeEngine = {
   seek: (secs: number) => invoke("engine_seek", { secs }),
   setEq: (enabled: boolean, preamp: number, gains: number[]) =>
     invoke("engine_set_eq", { enabled, preamp, gains }),
-  /** Switch the active EQ mode (graphic = free 10-band; parametric = Pro N-band). */
+  /** Switch the active EQ mode (graphic = 10-band; parametric = N-band). */
   setEqMode: (mode: EqMode) => invoke("engine_set_eq_mode", { mode }),
   /** Push the parametric EQ configuration to the engine. */
   setParamEq: (enabled: boolean, preamp: number, bands: ParamBand[]) =>

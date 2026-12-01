@@ -3,7 +3,7 @@ import { Slot } from "./Slot";
 import { LocalCover } from "./LocalCover";
 import { Marquee } from "./Marquee";
 import { SignalPath } from "./SignalPath";
-import { ParametricEqPanel } from "@pro";
+import { ParametricEqPanel } from "./ParametricEqPanel";
 import { useNowPlaying } from "../hooks/useNowPlaying";
 import { useEq } from "../hooks/useEq";
 import { useTransport } from "../hooks/useTransport";
@@ -12,7 +12,7 @@ import { usePlayerStore } from "../store/usePlayerStore";
 import type { Track } from "../types";
 
 /**
- * Generic Now-Playing deck — the same layout/chrome as DeckView, but the spectrum and EQ are
+ * Generic Now-Playing deck: the same layout/chrome as DeckView, but the spectrum and EQ are
  * SLOTS resolved to the active preset's variant (Porcelain faders / Studio knobs / …). The
  * display, signal path and EQ-side (preset + preamp) are shared chrome, token-skinned by palette.
  */
@@ -108,16 +108,15 @@ export function DeckShell() {
 
       <SignalPath />
 
-      {/* Spectrum slot — each theme's variant owns its well/screen */}
+      {/* Spectrum slot: each theme's variant owns its well/screen */}
       <Slot slot="spectrum" />
 
-      {/* EQ — graphic/parametric mode bar (Pro) sits above the graphic faders. ParametricEqPanel
-          renders null in the free build, and eqMode stays "graphic", so the free deck is unchanged;
-          in Pro every theme gets the same graphic↔parametric EQ as Studio (feature parity). */}
+      {/* EQ: graphic/parametric mode bar sits above the graphic faders. Every theme gets the same
+          graphic↔parametric EQ (feature parity). */}
       <ParametricEqPanel />
       {eqMode === "graphic" && (
         <div className="deck-eq">
-          {/* EQ slot — Porcelain faders / Studio knobs */}
+          {/* EQ slot: Porcelain faders / Studio knobs */}
           <Slot slot="eq" />
           <div className="eq-side" style={{ position: "relative" }}>
             <div

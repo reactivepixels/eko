@@ -380,20 +380,6 @@ body {
   font-weight: 600;
   line-height: 1;
 }
-/* Pro badge — sits beside the wordmark when the license tier is pro/trial.
-   Accent-coloured text on a faint accent tint + ring: legible on every accent and
-   in both themes (doesn't rely on the per-accent ink, which can wash out on the
-   bright accents). */
-.pro-badge {
-  margin-left: -1px;
-  padding: 2.5px 6px;
-  border-radius: 5px;
-  font: 700 8.5px/1 var(--mono);
-  letter-spacing: 2px;
-  color: var(--accent);
-  background: rgba(var(--accent-rgb), 0.16);
-  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.55);
-}
 .brand span {
   font-size: 9px;
   letter-spacing: 2px;
@@ -677,17 +663,17 @@ body {
   text-decoration: underline;
 }
 
-/* ---- Pro-ish UI bits shared by OfflinePanel / Sidebar (scrobble) / UpdatePanel ---- */
+/* ---- Shared UI bits used by Sidebar (scrobble) / UpdatePanel ---- */
 
-/* Gated feature row */
-.pro-feature-row {
+/* Feature row */
+.feature-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 7px 0;
   border-top: 1px solid var(--line);
 }
-.pro-feature-row__label {
+.feature-row__label {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -697,7 +683,7 @@ body {
 }
 
 /* Toggle switch */
-.pro-toggle {
+.toggle-switch {
   width: 32px;
   height: 18px;
   border-radius: 9px;
@@ -709,11 +695,11 @@ body {
   flex: 0 0 auto;
   transition: background 0.18s;
 }
-.pro-toggle--on {
+.toggle-switch--on {
   background: var(--accent);
   box-shadow: 0 0 0 0 transparent;
 }
-.pro-toggle__thumb {
+.toggle-switch__thumb {
   position: absolute;
   top: 3px;
   left: 3px;
@@ -724,25 +710,25 @@ body {
   box-shadow: var(--out-xs);
   transition: transform 0.18s var(--ec);
 }
-.pro-toggle--on .pro-toggle__thumb {
+.toggle-switch--on .toggle-switch__thumb {
   transform: translateX(14px);
 }
 
 /* Error text (UpdatePanel) */
-.pro-error {
+.panel-error {
   font-size: 10.5px;
   color: var(--r);
   line-height: 1.4;
 }
 
 /* Action link (UpdatePanel) */
-.pro-action-link {
+.panel-link {
   font-size: 11px;
   color: var(--ink-3);
   font-weight: 600;
   cursor: pointer;
 }
-.pro-action-link:hover {
+.panel-link:hover {
   color: var(--r);
   text-decoration: underline;
 }
@@ -3196,7 +3182,7 @@ body {
 .knob-dial:focus-visible,
 .acc-sw:focus-visible,
 .pillbtn:focus-visible,
-.pro-toggle:focus-visible,
+.toggle-switch:focus-visible,
 .icon-btn:focus-visible,
 .sp-icon-btn:focus-visible,
 .q-close:focus-visible {
@@ -3427,158 +3413,4 @@ body {
 }
 .connect-back:hover {
   color: var(--ink);
-}
-
-/* ── EKO Pro license modal (opened from EKO ▸ Enter License Key…) ─────────────
-   Token-driven; carries its own data-skin/theme/accent (renders outside .app). */
-.lic-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 120;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(0, 0, 0, 0.42);
-  -webkit-backdrop-filter: blur(3px);
-  backdrop-filter: blur(3px);
-}
-.lic-card {
-  width: 360px;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 24px 26px;
-  border-radius: 16px;
-  background: var(--bg2);
-  border: 1px solid var(--line);
-  box-shadow: var(--lift);
-  font-family: var(--font);
-  color: var(--ink);
-}
-.lic-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.lic-brand {
-  font-size: 17px;
-  font-weight: 600;
-  letter-spacing: 3px;
-  color: var(--ink);
-}
-.lic-brand span {
-  font: 700 9px/1 var(--mono);
-  letter-spacing: 2px;
-  color: var(--accent);
-  padding: 3px 6px;
-  margin-left: 4px;
-  border-radius: 5px;
-  background: rgba(var(--accent-rgb), 0.16);
-  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.5);
-  vertical-align: 2px;
-}
-.lic-close {
-  cursor: pointer;
-  color: var(--ink-3);
-  font-size: 13px;
-  padding: 2px 6px;
-  border-radius: 6px;
-  transition:
-    color 0.15s var(--ec),
-    background 0.15s var(--ec);
-}
-.lic-close:hover {
-  color: var(--ink);
-  background: var(--hover);
-}
-.lic-note {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--ink-2);
-}
-.lic-status {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font: 700 12px/1 var(--mono);
-  letter-spacing: 1px;
-  color: var(--accent);
-}
-.lic-status svg {
-  width: 16px;
-  height: 16px;
-}
-.lic-input {
-  font: 13px var(--font);
-  padding: 9px 11px;
-  border-radius: 8px;
-  border: 1px solid var(--line);
-  background: var(--bg);
-  color: var(--ink);
-  box-shadow: var(--in);
-  transition:
-    box-shadow 0.15s var(--ec),
-    border-color 0.15s var(--ec);
-}
-.lic-input::placeholder {
-  color: var(--ink-3);
-}
-.lic-input:focus {
-  outline: none;
-  border-color: rgba(var(--accent-rgb), 0.6);
-  box-shadow:
-    var(--in),
-    0 0 0 2px rgba(var(--accent-rgb), 0.22);
-}
-.lic-error {
-  font: 11px var(--mono);
-  color: var(--r);
-}
-.lic-actions {
-  display: flex;
-  gap: 10px;
-}
-.lic-btn {
-  flex: 1;
-  padding: 10px;
-  border: none;
-  border-radius: 8px;
-  cursor: pointer;
-  font-weight: 700;
-  letter-spacing: 1px;
-  font-size: 11px;
-  background: linear-gradient(180deg, var(--accent-2), var(--accent));
-  color: var(--accent-ink);
-  box-shadow: var(--out-sm);
-  transition: filter 0.15s var(--ec);
-}
-.lic-btn:hover:not(:disabled) {
-  filter: brightness(1.05);
-}
-.lic-btn:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-.lic-btn--ghost {
-  background: var(--bg);
-  color: var(--ink-2);
-  box-shadow: var(--out-xs);
-}
-.lic-btn--ghost:hover:not(:disabled) {
-  color: var(--ink);
-  filter: none;
-}
-.lic-link {
-  align-self: flex-start;
-  padding: 0;
-  border: none;
-  background: none;
-  font-size: 11px;
-  color: var(--ink-3);
-  cursor: pointer;
-  text-decoration: underline;
-}
-.lic-link:hover {
-  color: var(--ink-2);
 }

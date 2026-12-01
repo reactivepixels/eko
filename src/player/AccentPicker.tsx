@@ -1,10 +1,7 @@
 /**
- * AccentPicker — free accent-color swatch row (orange/violet/blue/teal/graphite/cyan).
- *
- * Accent color is a free feature (unlike alternate skins, which are Pro-gated).
- * This component lives in src/player/ (not behind @pro) and is rendered in TopBar
- * in both free and Pro builds. It reuses the `.accent-pick` / `.acc-sw` CSS already
- * defined in neu.css.
+ * AccentPicker: accent-color swatch row (orange/violet/blue/teal/graphite/cyan),
+ * rendered in TopBar. It reuses the `.accent-pick` / `.acc-sw` CSS already defined in
+ * neu.css.
  */
 import type { CSSProperties } from "react";
 import { ACCENTS, useUiStore } from "../store/useUiStore";

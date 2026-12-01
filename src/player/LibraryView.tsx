@@ -3,10 +3,11 @@ import { LocalCover } from "./LocalCover";
 import { Marquee } from "./Marquee";
 import { useContextMenu } from "./ContextMenu";
 import { useLibrary, type LibraryCard } from "../hooks/useLibrary";
-import { OfflineView, SmartPlaylistsView } from "@pro";
+import { OfflineView } from "../offline/OfflinePanel";
+import { SmartPlaylistsView } from "../smartPlaylists/SmartPlaylistsView";
 
 /**
- * Porcelain library surface — pure presentation over the shared `useLibrary()` brain.
+ * Porcelain library surface: pure presentation over the shared `useLibrary()` brain.
  * All source/normalisation/nav/menu logic lives in the hook; this file renders pixels and
  * never touches `useSubsonic` / `useLocal` directly (Phase 1 / Gate 2 of the theming plan).
  */
@@ -43,10 +44,10 @@ export function LibraryView() {
     artist,
   } = lib;
 
-  // ---- offline section (Pro) ----
+  // ---- offline section ----
   if (section === "offline") return <OfflineView />;
 
-  // ---- smart playlists section (Pro creation, free viewing) ----
+  // ---- smart playlists section ----
   if (section === "smart-playlists") return <SmartPlaylistsView />;
 
   // ---- empty states ----
@@ -72,7 +73,7 @@ export function LibraryView() {
         </div>
         <div className="es-title">No local folder yet</div>
         <div className="es-sub">
-          Point Eko at a folder of music on your Mac or an external drive — it'll scan the tags and
+          Point Eko at a folder of music on your Mac or an external drive. It'll scan the tags and
           build your library.
         </div>
         <div
@@ -274,7 +275,7 @@ export function LibraryView() {
   // ---- TRACKS ----
   if (section === "tracks") {
     // Server-only branch: a local library always has an index. Three distinct states, because
-    // "not yet walked" and "walked, and this server can't do it" are not the same thing — the
+    // "not yet walked" and "walked, and this server can't do it" are not the same thing: the
     // old copy collapsed them into one message that read as a fault in the user's server.
     if (!capabilities.tracksIndex)
       return (
@@ -283,7 +284,7 @@ export function LibraryView() {
             ? "Searching…"
             : !songsLoaded
               ? "Building the track index…"
-              : "Your server doesn't serve a full track list — browse via Albums or Artists, or search to find tracks by title."}
+              : "Your server doesn't serve a full track list: browse via Albums or Artists, or search to find tracks by title."}
         </div>
       );
     // Server results are already filtered by `search3`; only filter a local index here.
@@ -325,7 +326,7 @@ export function LibraryView() {
     if (!capabilities.folders)
       return (
         <div className="empty">
-          Your server organises music by tags — browse via Albums or Artists.
+          Your server organises music by tags: browse via Albums or Artists.
         </div>
       );
     const list = query ? folders.filter((f) => f.name.toLowerCase().includes(query)) : folders;
@@ -378,7 +379,7 @@ export function LibraryView() {
     <div className="view">
       {cards.length > 1 && sortBar}
       {searching && list.length === 0 ? <div className="empty">Searching…</div> : albumGrid(list)}
-      {/* Large libraries stream in page by page — say so, so a partial grid doesn't read as
+      {/* Large libraries stream in page by page: say so, so a partial grid doesn't read as
           "these are all my albums". */}
       {albumsLoading && !query && (
         <div className="loading-more">Loading more albums… ({cards.length} so far)</div>

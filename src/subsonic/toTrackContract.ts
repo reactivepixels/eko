@@ -2,30 +2,16 @@
  * The shared `SubSong` → `Track` behavioural contract, defined **once** and asserted against
  * every implementation of it.
  *
- * There are two implementations, deliberately not merged: `toTrack` (`useSubsonic.ts`, free)
- * serves the library, search and playlists; `subSongToTrack` (`pro/useSmartPlaylistStore.ts`,
- * Pro) serves smart playlists and Instant Mix. Merging them would close a module cycle —
- * `useSubsonic.ts` pulls in `usePlayerStore`, which reaches back into `@pro`.
+ * There are two implementations, deliberately not merged: `toTrack` (`useSubsonic.ts`)
+ * serves the library, search and playlists; `subSongToTrack` (`smartPlaylists/useSmartPlaylistStore.ts`)
+ * serves smart playlists and Instant Mix. The twin is kept deliberately and pinned by this
+ * contract, and the two could be merged later.
  *
- * **Why the assertions live here rather than in one test file.** They used to, and that file
- * imported the Pro twin by relative path (`../pro/useSmartPlaylistStore`). The publish pipeline
- * excludes `src/pro/` but keeps every other test file, so the published free repo shipped a test
- * importing a module that is not there — breaking `npm run typecheck` and `vitest` in the public
- * MIT repo. (`cargo build` + a typecheck against the published subset would not catch it; only
- * running the suite does.)
- *
- * Two obvious fixes both fail:
- *   - **Import the twin through `@pro`.** Vitest resolves `@pro` to `src/pro-stub/`, so the Pro
- *     implementation would be unreachable and the twin assertions would silently vanish from
- *     the dev tree's own test run — losing the coverage this contract exists to provide.
- *   - **Duplicate the assertions into a Pro test file.** The entire point of this suite is that
- *     the twins cannot drift; two hand-maintained copies of the assertions reintroduce exactly
- *     that risk one level up.
- *
- * So: assertions here, once. `src/subsonic/toTrack.test.ts` runs them against the free twin and
- * ships publicly; `src/pro/subSongToTrack.test.ts` runs them against the Pro twin *and* pins
- * the two field-for-field, and disappears with the rest of `src/pro/` on publish. Both trees
- * end up guarded and both resolve.
+ * **Why the assertions live here rather than in one test file.** The assertions are written
+ * once, so the twins cannot drift; two hand-maintained copies would reintroduce exactly that
+ * risk one level up. `src/subsonic/toTrack.test.ts` runs them against `toTrack`, and
+ * `src/smartPlaylists/subSongToTrack.test.ts` runs them against `subSongToTrack` and pins the
+ * two field-for-field.
  *
  * Not a `.test.ts` file, so vitest's `src/**\/*.test.ts` glob does not collect it directly. No
  * app code imports it, so it never reaches a bundle.
@@ -160,7 +146,7 @@ export function describeNormaliserContract(name: string, norm: Normaliser): void
 
 /**
  * Songs for the field-for-field agreement check between two twins. Only meaningful where both
- * exist, so the comparison itself lives in the Pro test file.
+ * exist, so the comparison itself lives in `src/smartPlaylists/subSongToTrack.test.ts`.
  */
 export const agreementCases: Array<[string, SubSong]> = [
   ["fully untagged", untagged()],

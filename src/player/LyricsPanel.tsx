@@ -5,7 +5,7 @@ import type { LyricsResult } from "../subsonic/nativeSubsonic";
 import { useSubsonic } from "../subsonic/useSubsonic";
 import { activeLyricLine } from "../lib/lyrics";
 
-/** Lyrics panel — fetches and displays synced or plain lyrics for the current track.
+/** Lyrics panel: fetches and displays synced or plain lyrics for the current track.
  *  Synced lyrics auto-scroll to the active line and highlight it. */
 export function LyricsPanel({ onClose }: { onClose: () => void }) {
   const track = usePlayerStore((s) =>
@@ -46,7 +46,7 @@ export function LyricsPanel({ onClose }: { onClose: () => void }) {
           result = await getLyricsLegacy(track.artist ?? null, track.title ?? null);
         }
       } else {
-        // Local track — no Subsonic id, try legacy by artist+title.
+        // Local track, no Subsonic id: try legacy by artist+title.
         result = await getLyricsLegacy(track.artist ?? null, track.title ?? null);
       }
       setLyrics(result);

@@ -25,14 +25,7 @@ export type FeedKind =
   | "list"; // a catalogue/collection (e.g. eqPresets)
 
 export type FeedCategory =
-  | "transport"
-  | "output"
-  | "tone"
-  | "track"
-  | "signal"
-  | "stream"
-  | "library"
-  | "appearance";
+  "transport" | "output" | "tone" | "track" | "signal" | "stream" | "library" | "appearance";
 
 interface FeedDescriptor {
   /** Stable id a component binds to. */

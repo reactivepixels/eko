@@ -1,0 +1,227 @@
+# EKO release
+#
+# Runs on a v* tag. Builds the universal (Intel + Apple silicon) macOS DMG and publishes it
+# to this repo's GitHub Release.
+#
+# Signing and notarization: the build signs when the APPLE_* secrets are set on this repo
+# (APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY, APPLE_ID,
+# APPLE_PASSWORD, APPLE_TEAM_ID). Without them it ships an unsigned DMG, and the release
+# notes say so.
+#
+# Auto-updater: when TAURI_SIGNING_PRIVATE_KEY (and its password) are set, Tauri emits a
+# signed EKO.app.tar.gz, and this workflow publishes it with latest.json so the in-app
+# updater can find it.
+#
+# Homebrew: HOMEBREW_TAP_TOKEN needs Contents: write on reactivepixels/homebrew-eko.
+
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish the EKO DMG
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Rust (stable) + both macOS targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          # Universal build needs BOTH arches. Installed here (before the build) so the
+          # rust-std download can't race the compile.
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install dependencies
+        run: npm ci
+
+      # SIGNING: Tauri code-signs + notarizes when the APPLE_* env is present (it imports
+      # APPLE_CERTIFICATE into a temp keychain itself, no tauri-action needed). If the
+      # secrets are unset, the guard below UNSETS the empty vars so Tauri builds an
+      # unsigned bundle instead of failing on an empty-cert import.
+      - name: Build EKO
+        id: build
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          # Updater artifact signing (minisign). When present, tauri emits a signed
+          # EKO.app.tar.gz + .sig (bundle.createUpdaterArtifacts=true in tauri.conf.json).
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$APPLE_CERTIFICATE" ]; then
+            echo "→ No Apple signing secrets: building unsigned."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID
+          else
+            echo "→ Apple signing secrets present: signing and notarizing."
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          fi
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "→ Updater key present: emitting a signed update artifact + latest.json."
+            echo "updater=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "→ No updater key: skipping update artifacts."
+            echo "updater=false" >> "$GITHUB_OUTPUT"
+            unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+          fi
+          # Universal (x86_64 + arm64) so EKO runs on Intel Macs too.
+          npm run tauri -- build --target universal-apple-darwin
+
+      - name: Locate the DMG
+        id: dmg
+        run: |
+          DMG=$(ls -t src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg | head -1)
+          test -n "$DMG" || { echo "::error::no DMG produced by the build"; exit 1; }
+          echo "path=$DMG" >> "$GITHUB_OUTPUT"
+          echo "Built $DMG"
+
+      # Tauri notarizes + staples the .app but ships the DMG only SIGNED, not stapled,
+      # so a freshly-downloaded DMG is "rejected: Unnotarized Developer ID" on first mount
+      # (the app inside is fine, but users hit the DMG first). Notarize + staple the DMG
+      # itself so it passes Gatekeeper offline. Only runs when the build was signed.
+      - name: Notarize + staple the DMG
+        if: steps.build.outputs.signed == 'true'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          xcrun notarytool submit "${{ steps.dmg.outputs.path }}" \
+            --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait
+          xcrun stapler staple "${{ steps.dmg.outputs.path }}"
+          xcrun stapler validate "${{ steps.dmg.outputs.path }}"
+
+      # Build the updater manifest (latest.json). tauri emits the signed EKO.app.tar.gz + .sig
+      # (bundle.createUpdaterArtifacts=true). The tarball is UNIVERSAL, so both darwin-aarch64
+      # and darwin-x86_64 point at the same file + signature. Only runs when the updater key
+      # was present (steps.build.outputs.updater). latest.json is served to the app via the
+      # updater endpoint in tauri.conf.json (…/releases/latest/download/latest.json).
+      - name: Build updater manifest (latest.json)
+        if: steps.build.outputs.updater == 'true'
+        id: updater
+        run: |
+          set -euo pipefail
+          BUNDLE=src-tauri/target/universal-apple-darwin/release/bundle/macos
+          TARBALL=$(ls "$BUNDLE"/*.app.tar.gz | head -1)
+          SIG=$(ls "$BUNDLE"/*.app.tar.gz.sig | head -1)
+          test -n "$TARBALL" && test -n "$SIG" || { echo "::error::updater artifact missing"; exit 1; }
+          export UV_VERSION="${GITHUB_REF_NAME#v}"
+          export UV_URL="https://github.com/reactivepixels/eko/releases/download/${GITHUB_REF_NAME}/$(basename "$TARBALL")"
+          export UV_SIG="$(cat "$SIG")"
+          export UV_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          # Human release notes for the in-app updater: the CHANGELOG section for this
+          # version, markdown stripped to plain text (the panel renders text, not markdown).
+          NOTES=$(awk -v ver="$UV_VERSION" '
+            index($0, "## [" ver "]")==1 { grab=1; next }
+            grab && /^## \[/ { exit }
+            grab { print }
+          ' CHANGELOG.md \
+            | sed -E 's/^#+ +//; s/^[-*] +//; s/\*\*//g' \
+            | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//' \
+            | grep -vE '^(Added|Changed|Fixed|Removed|Security|Deprecated)$' \
+            | awk 'NF { blank=0; print } !NF { if (!blank) print ""; blank=1 }')
+          if [ -z "$(printf '%s' "$NOTES" | tr -d '[:space:]')" ]; then
+            NOTES="A new version of EKO is available."
+          fi
+          export UV_NOTES="$NOTES"
+          node -e '
+            const p = { signature: process.env.UV_SIG, url: process.env.UV_URL };
+            const j = {
+              version: process.env.UV_VERSION,
+              notes: (process.env.UV_NOTES || "").trim(),
+              pub_date: process.env.UV_DATE,
+              platforms: { "darwin-aarch64": p, "darwin-x86_64": p },
+            };
+            process.stdout.write(JSON.stringify(j, null, 2));
+          ' > latest.json
+          echo "tarball=$TARBALL" >> "$GITHUB_OUTPUT"
+          echo "Built latest.json for ${GITHUB_REF_NAME}:"; cat latest.json
+
+      - name: Publish the DMG to this repo's Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          REPO="${GITHUB_REPOSITORY}"
+          BASE=$'**EKO for macOS**: a bit-perfect Mac player for Navidrome and your own music. Free and open source (MIT).'
+          if [ "${{ steps.build.outputs.signed }}" = "true" ]; then
+            SIGNING=$'Signed and notarized for macOS. Drag EKO to Applications and open it.'
+          else
+            SIGNING=$'_Unsigned build._ If macOS blocks it on first launch, run:\n```\nxattr -dr com.apple.quarantine /Applications/EKO.app\n```'
+          fi
+          NOTES="$BASE"$'\n\n'"$SIGNING"
+          if ! gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
+            gh release create "$TAG" -R "$REPO" --title "EKO $TAG" --notes "$NOTES"
+          fi
+          gh release upload "$TAG" "${{ steps.dmg.outputs.path }}" -R "$REPO" --clobber
+          echo "Published DMG for $TAG to $REPO"
+          # Updater: publish the signed universal tarball + latest.json so the in-app
+          # auto-updater (endpoint …/releases/latest/download/latest.json) can find them.
+          if [ "${{ steps.build.outputs.updater }}" = "true" ]; then
+            gh release upload "$TAG" "${{ steps.updater.outputs.tarball }}" latest.json -R "$REPO" --clobber
+            echo "Published updater artifact + latest.json for $TAG"
+          fi
+
+      # The Homebrew cask must NEVER lag a release: the public README tells users to
+      # `brew install --cask eko`, so a stale cask silently installs an old build for
+      # everyone who takes that path (it drifted 4 releases behind before this existed).
+      # Bumped automatically here, from the DMG we just published.
+      #
+      # Needs HOMEBREW_TAP_TOKEN (Contents: write on reactivepixels/homebrew-eko). This step
+      # fails the workflow loudly if it can't push: a silently skipped bump is the exact
+      # drift it is here to prevent.
+      - name: Bump the Homebrew cask
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          set -euo pipefail
+          VER="${GITHUB_REF_NAME#v}"
+          SHA=$(shasum -a 256 "${{ steps.dmg.outputs.path }}" | cut -d' ' -f1)
+          echo "cask → ${VER} (sha256 ${SHA})"
+          git clone --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/reactivepixels/homebrew-eko.git" tap
+          cd tap
+          python3 - "$VER" "$SHA" <<'PY'
+          import re, sys
+          ver, sha = sys.argv[1], sys.argv[2]
+          p = "Casks/eko.rb"
+          s = open(p).read()
+          s, nv = re.subn(r'^(\s*version\s+")[^"]+(")', r'\g<1>' + ver + r'\g<2>', s, count=1, flags=re.M)
+          s, ns = re.subn(r'^(\s*sha256\s+")[^"]+(")', r'\g<1>' + sha + r'\g<2>', s, count=1, flags=re.M)
+          if nv != 1 or ns != 1:
+              sys.exit("cask rewrite failed (version=%d, sha256=%d), check Casks/eko.rb" % (nv, ns))
+          open(p, "w").write(s)
+          PY
+          if git diff --quiet; then
+            echo "cask already at ${VER}, nothing to do"; exit 0
+          fi
+          git -c user.name="Rod Leviton" -c user.email="rodleviton@users.noreply.github.com" \
+            commit -am "eko ${VER}"
+          git push origin HEAD:main
+          echo "Homebrew cask bumped to ${VER}"

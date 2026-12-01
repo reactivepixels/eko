@@ -189,7 +189,7 @@ pub struct SubSong {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stream_src_url: Option<String>,
     /// Pre-signed DIRECT `download` URL — original bytes, no transcode. The
-    /// Pro offline cache stores exactly these bytes so cached tracks stay
+    /// offline cache stores exactly these bytes so cached tracks stay
     /// bit-perfect; it must never substitute `stream_src_url` here, since
     /// that endpoint may transcode.
     #[serde(skip_serializing_if = "Option::is_none")]

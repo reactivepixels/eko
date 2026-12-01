@@ -1,8 +1,8 @@
 //! The `reqwest::blocking`-inside-tokio guard for the `subsonic_*` commands.
 //!
 //! [`eko_net::Client`] wraps a [`reqwest::blocking::Client`], which stands up its own
-//! tokio runtime. Constructing one from a thread that is already inside a tokio runtime
-//! — which is exactly what a `#[tauri::command]` is — panics:
+//! tokio runtime. Constructing one from a thread that is already inside a tokio runtime,
+//! which is exactly what a `#[tauri::command]` is, panics:
 //!
 //! ```text
 //! Cannot drop a runtime in a context where blocking is not allowed.
@@ -30,10 +30,10 @@ fn cfg() -> eko_net::Config {
     }
 }
 
-/// Negative control 1 of 2 — the **construction** hazard, which guards the
+/// Negative control 1 of 2: the **construction** hazard, which guards the
 /// `spawn_blocking` in `subsonic_set_config`.
 ///
-/// Without the two negative controls the positive test could pass vacuously — if a
+/// Without the two negative controls the positive test could pass vacuously: if a
 /// future `reqwest` made blocking clients runtime-safe, `spawn_blocking` would no longer
 /// be load-bearing and a green positive test would prove nothing.
 ///
@@ -52,16 +52,16 @@ fn constructing_a_client_on_the_async_executor_still_panics() {
     }));
     assert!(
         outcome.is_err(),
-        "`eko_net::Client::new` no longer panics on the async executor — see this \
+        "`eko_net::Client::new` no longer panics on the async executor: see this \
          test's doc comment before changing anything in commands::subsonic"
     );
 }
 
-/// Negative control 2 of 2 — the **call** hazard, which guards the `spawn_blocking` in
+/// Negative control 2 of 2: the **call** hazard, which guards the `spawn_blocking` in
 /// `commands::subsonic::run`, and with it all fifteen endpoint wrappers.
 ///
 /// Not implied by the control above, and this is the gap it closes: here the client is
-/// built correctly, off the executor, exactly as `subsonic_set_config` builds it — only
+/// built correctly, off the executor, exactly as `subsonic_set_config` builds it: only
 /// the *request* happens in the wrong place. Before this test existed, deleting
 /// `spawn_blocking` from `run()` while leaving `subsonic_set_config` untouched kept the
 /// entire suite green while the app panicked on the first `ping`.
@@ -75,7 +75,7 @@ fn calling_a_client_on_the_async_executor_still_panics() {
                 .await
                 .expect("construction thread panicked")
                 .expect("client construction failed");
-            // Born off the executor, so construction cannot be the thing that panics —
+            // Born off the executor, so construction cannot be the thing that panics:
             // only the blocking request below, issued from inside the runtime. `forget`
             // keeps the drop out of the picture too. Neither line is reached today: the
             // panic fires inside `ping`.
@@ -86,7 +86,7 @@ fn calling_a_client_on_the_async_executor_still_panics() {
     }));
     assert!(
         outcome.is_err(),
-        "a blocking request no longer panics on the async executor — see this test's \
+        "a blocking request no longer panics on the async executor: see this test's \
          doc comment before removing `spawn_blocking` from commands::subsonic::run"
     );
 }
@@ -98,7 +98,7 @@ fn calling_a_client_on_the_async_executor_still_panics() {
 /// 3. `subsonic_set_config(None)` drops the last `Arc` back in the async context.
 ///
 /// Step 3 is the subtle one: the drop is *not* moved to a blocking thread, and it does
-/// not need to be — a client that was born on a blocking thread can be dropped anywhere.
+/// not need to be: a client that was born on a blocking thread can be dropped anywhere.
 /// A client built on the executor cannot even be born.
 #[test]
 fn the_command_lifecycle_never_panics_on_the_async_executor() {
@@ -112,7 +112,7 @@ fn the_command_lifecycle_never_panics_on_the_async_executor() {
                     .expect("client construction failed"),
             );
 
-            // 2. call, off the executor — mirrors `commands::subsonic::run`
+            // 2. call, off the executor: mirrors `commands::subsonic::run`
             let handle = client.clone();
             let result = tauri::async_runtime::spawn_blocking(move || handle.ping())
                 .await

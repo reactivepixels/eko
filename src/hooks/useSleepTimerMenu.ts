@@ -5,10 +5,9 @@ import { usePlayerStore, SLEEP_PRESETS, type SleepPreset } from "../store/usePla
 /**
  * Bridges the native "Controls ▸ Sleep Timer" menu to the player store.
  *
- * FREE feature, so this is mounted at the app root (PlayerApp) — it must run in every
- * build and skin. It deliberately does NOT live in `useNativeMenu` (Pro-only, a no-op
- * in the free build via the @pro alias) or in `SleepTimerControl` (only mounts in some
- * transports). The native menu items emit `menu-action` events:
+ * Mounted at the app root (PlayerApp) so it runs in every skin. It deliberately does NOT
+ * live in `useNativeMenu` (the Skins menu bridge) or in `SleepTimerControl` (only mounts in
+ * some transports). The native menu items emit `menu-action` events:
  *   `sleep:off | sleep:15 | sleep:30 | sleep:45 | sleep:60 | sleep:eot`
  * The live countdown + cancel affordance is the in-transport pill (SleepTimerControl).
  */

@@ -6,23 +6,19 @@ mod media;
 mod player;
 mod stream;
 
-// Pro source no longer lives in this crate at all. Licensing (`pro::license`),
-// the offline cache (`pro::offline`) and the parametric EQ (`pro::param_eq`) are
-// all in `eko_core::pro::*`, reachable only under `--features pro`; what remains
-// here are the `#[tauri::command]` wrappers in `commands::{license, offline}` and
-// the `#[cfg(feature = "pro")]` seams below. The Pro dev examples moved with the
-// licensing code to `crates/eko-core/examples/`.
+// The offline cache (`offline`) and the parametric EQ (`param_eq`) live in `eko_core`;
+// what is here are the `#[tauri::command]` wrappers in `commands::offline` and
+// `commands::engine`.
 
 use std::sync::Mutex;
-// CheckMenuItem is needed in BOTH builds: the free "Visualizer ▸ On" toggle uses it
-// (Galaxy is a free feature). The Pro Skins menu uses it for skin/accent/theme radios.
+// CheckMenuItem backs the "Visualizer" toggles and the Skins menu's skin/accent/theme radios.
 use tauri::menu::{
     AboutMetadata, CheckMenuItem, MenuBuilder, MenuItem, PredefinedMenuItem, Submenu,
     SubmenuBuilder,
 };
 use tauri::Manager;
-// Emitter (app.emit for menu-action events) is needed in BOTH builds: the free build
-// still emits `sleep:*` events from the native "Controls ▸ Sleep Timer" menu.
+// Emitter (app.emit for menu-action events): the native menus emit `sleep:*`, `skin:*`,
+// `visualizer:*` and similar events to the frontend.
 use tauri::Emitter;
 
 /// The configured Navidrome origin the `stream://` proxy is allowed to fetch (SSRF guard).
@@ -38,21 +34,14 @@ fn set_stream_origin(origin: Option<String>, state: tauri::State<StreamOrigin>) 
     *state.0.lock().unwrap() = origin.filter(|s| !s.is_empty());
 }
 
-// ── Pro: native "Skins" menu — skin + accent + dark-mode, mirrored to the frontend store ──
-//
-// In the free build the Skins menu itself is not compiled: no sync_menu command, no Skins
-// submenu, and no handling of skin/accent/theme actions. `MenuItems` (below) and
-// `sync_visualizer` ARE compiled in both builds — the free Visualizer menu needs them.
+// ── Native "Skins" menu: skin + accent + dark-mode, mirrored to the frontend store ──
 
-/// Holds the check-menu items so the frontend can keep their checkmarks in sync.
-/// Present in BOTH builds: the free build uses it for the Visualizer menu (Galaxy is free);
-/// the Pro build additionally registers the Skins menu's skin/accent/theme items.
+/// Holds the check-menu items so the frontend can keep their checkmarks in sync. It covers
+/// the Visualizer menu and the Skins menu's skin/accent/theme items.
 #[derive(Default)]
 struct MenuItems(Mutex<std::collections::HashMap<String, CheckMenuItem<tauri::Wry>>>);
 
 /// Sync the native "Skins" menu checkmarks to the frontend's current skin / accent / theme.
-/// Pro build only — the free build never calls this; the command is not registered.
-#[cfg(feature = "pro")]
 #[tauri::command]
 fn sync_menu(skin: String, accent: String, theme: String, items: tauri::State<MenuItems>) {
     let map = items.0.lock().unwrap();
@@ -68,8 +57,7 @@ fn sync_menu(skin: String, accent: String, theme: String, items: tauri::State<Me
 }
 
 /// Sync the native "Visualizer" menu checkmarks to the frontend's current visualizer state.
-/// FREE — the Galaxy visualizer ships in every build, so both builds register this. Ids not
-/// present in the current menu (the Pro-only presets, in a free build) are simply skipped.
+/// Ids not present in the current menu are simply skipped.
 #[tauri::command]
 fn sync_visualizer(open: bool, preset: String, items: tauri::State<MenuItems>) {
     let map = items.0.lock().unwrap();
@@ -85,9 +73,9 @@ fn sync_visualizer(open: bool, preset: String, items: tauri::State<MenuItems>) {
     }
 }
 
-/// Build the "Controls" menu (Sleep Timer submenu). FREE feature — present in every build
-/// and skin. The items just emit `menu-action` events (`sleep:off|15|30|45|60|eot`); the
-/// frontend owns the timer state and shows the live countdown pill in the transport.
+/// Build the "Controls" menu (Sleep Timer submenu). Present in every skin. The items just
+/// emit `menu-action` events (`sleep:off|15|30|45|60|eot`); the frontend owns the timer state
+/// and shows the live countdown pill in the transport.
 fn build_controls_menu(app: &tauri::AppHandle) -> tauri::Result<Submenu<tauri::Wry>> {
     let sleep = SubmenuBuilder::new(app, "Sleep Timer")
         .item(&MenuItem::with_id(
@@ -138,60 +126,48 @@ fn build_controls_menu(app: &tauri::AppHandle) -> tauri::Result<Submenu<tauri::W
     SubmenuBuilder::new(app, "Controls").item(&sleep).build()
 }
 
-/// Build the "Visualizer" menu. FREE — the Galaxy GPU visualizer ships in every build, so the
-/// menu (and its `On` toggle) is present for every tier; that toggle IS the only way to open the
-/// overlay, so it must never be license-gated.
-///
-/// `pro_presets` adds the Pro-only presets (Cymatics, Murmuration) and the preset list itself —
-/// with just Galaxy there is nothing to choose between, so the free menu is only `On`.
+/// Build the "Visualizer" menu: the `On` toggle (the only way to open the overlay) and the
+/// preset list (Galaxy, Cymatics, Murmuration).
 ///
 /// Returns the submenu plus the check items to register in `MenuItems` for checkmark syncing.
 fn build_visualizer_menu(
     app: &tauri::AppHandle,
-    pro_presets: bool,
 ) -> tauri::Result<(Submenu<tauri::Wry>, Vec<CheckMenuItem<tauri::Wry>>)> {
     let viz_on = CheckMenuItem::with_id(app, "visualizer:on", "On", true, false, None::<&str>)?;
     let mut b = SubmenuBuilder::new(app, "Visualizer").item(&viz_on);
     let mut items = vec![viz_on];
 
-    if pro_presets {
-        let galaxy =
-            CheckMenuItem::with_id(app, "visualizer:galaxy", "Galaxy", true, true, None::<&str>)?;
-        let cymatics = CheckMenuItem::with_id(
-            app,
-            "visualizer:cymatics",
-            "Cymatics",
-            true,
-            false,
-            None::<&str>,
-        )?;
-        let murmuration = CheckMenuItem::with_id(
-            app,
-            "visualizer:murmuration",
-            "Murmuration",
-            true,
-            false,
-            None::<&str>,
-        )?;
-        b = b
-            .separator()
-            .item(&galaxy)
-            .item(&cymatics)
-            .item(&murmuration);
-        items.extend([galaxy, cymatics, murmuration]);
-    }
+    let galaxy =
+        CheckMenuItem::with_id(app, "visualizer:galaxy", "Galaxy", true, true, None::<&str>)?;
+    let cymatics = CheckMenuItem::with_id(
+        app,
+        "visualizer:cymatics",
+        "Cymatics",
+        true,
+        false,
+        None::<&str>,
+    )?;
+    let murmuration = CheckMenuItem::with_id(
+        app,
+        "visualizer:murmuration",
+        "Murmuration",
+        true,
+        false,
+        None::<&str>,
+    )?;
+    b = b
+        .separator()
+        .item(&galaxy)
+        .item(&cymatics)
+        .item(&murmuration);
+    items.extend([galaxy, cymatics, murmuration]);
 
     Ok((b.build()?, items))
 }
 
-/// Build the native menu for the current license tier and apply it. The Skins menu is present
-/// only for a licensed user; an unlicensed user gets the app menu (which still carries Enter
-/// License Key… / Get EKO Pro) plus Controls and Visualizer, both FREE. The Visualizer menu is
-/// always present — only its extra presets (Cymatics, Murmuration) are license-gated. Called at
-/// startup and live on a license change (via `refresh_menu`), so activating a key reveals the
-/// Pro menu + presets without a relaunch.
-#[cfg(feature = "pro")]
-fn apply_pro_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
+/// Build the full native menu (app, Edit, Controls, Skins, Visualizer) and apply it. Called
+/// once at startup.
+fn apply_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
     let about = AboutMetadata {
         name: Some("EKO".into()),
         version: Some(app.package_info().version.to_string()),
@@ -201,45 +177,12 @@ fn apply_pro_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
         website_label: Some("GitHub".into()),
         ..Default::default()
     };
-    use eko_core::pro::license::{compute_status, Tier};
-    let config_dir = crate::commands::license::config_dir(app);
-    let licensed = compute_status(config_dir.as_deref()).tier == Tier::Pro;
-
-    // Licensing entries adapt to the tier: licensed → "Remove License"; free → "Enter
-    // License Key…" + "Get EKO Pro" (no purchase link once activated).
-    let mut app_menu_b = SubmenuBuilder::new(app, "EKO")
+    let app_menu = SubmenuBuilder::new(app, "EKO")
         .item(&PredefinedMenuItem::about(
             app,
             Some("About EKO"),
             Some(about),
         )?)
-        .separator();
-    if licensed {
-        app_menu_b = app_menu_b.item(&MenuItem::with_id(
-            app,
-            "license:remove",
-            "Remove License",
-            true,
-            None::<&str>,
-        )?);
-    } else {
-        app_menu_b = app_menu_b
-            .item(&MenuItem::with_id(
-                app,
-                "license:enter",
-                "Enter License Key…",
-                true,
-                None::<&str>,
-            )?)
-            .item(&MenuItem::with_id(
-                app,
-                "license:get",
-                "Get EKO Pro",
-                true,
-                None::<&str>,
-            )?);
-    }
-    let app_menu = app_menu_b
         .separator()
         .item(&PredefinedMenuItem::hide(app, None)?)
         .separator()
@@ -248,8 +191,8 @@ fn apply_pro_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
 
     // Edit menu — REQUIRED on macOS for Cmd+X/C/V/A (and undo/redo) to work inside the webview's
     // text fields, e.g. pasting a server password on the connect screen. WKWebView takes these
-    // shortcuts from the app's native Edit menu; without it they silently do nothing. FREE, every
-    // tier. (github.com/reactivepixels/eko#3)
+    // shortcuts from the app's native Edit menu; without it they silently do nothing.
+    // (github.com/reactivepixels/eko#3)
     let edit_menu = SubmenuBuilder::new(app, "Edit")
         .item(&PredefinedMenuItem::undo(app, None)?)
         .item(&PredefinedMenuItem::redo(app, None)?)
@@ -260,29 +203,19 @@ fn apply_pro_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
         .item(&PredefinedMenuItem::select_all(app, None)?)
         .build()?;
 
-    // Controls (Sleep Timer) — FREE, present regardless of tier.
+    // Controls (Sleep Timer), always present.
     let controls_menu = build_controls_menu(app)?;
 
     // Reset the checkmark-sync map; repopulate below for whichever menus are present.
     app.state::<MenuItems>().0.lock().unwrap().clear();
 
-    // Visualizer (Galaxy) is FREE — present at every tier. Only the extra presets are Pro.
-    let (visualizer_menu, viz_items) = build_visualizer_menu(app, licensed)?;
+    let (visualizer_menu, viz_items) = build_visualizer_menu(app)?;
     {
         let st = app.state::<MenuItems>();
         let mut map = st.0.lock().unwrap();
         for it in &viz_items {
             map.insert(it.id().as_ref().to_string(), it.clone());
         }
-    }
-
-    if !licensed {
-        app.set_menu(
-            MenuBuilder::new(app)
-                .items(&[&app_menu, &edit_menu, &controls_menu, &visualizer_menu])
-                .build()?,
-        )?;
-        return Ok(());
     }
 
     let porcelain =
@@ -340,7 +273,7 @@ fn apply_pro_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
         ] {
             map.insert(it.id().as_ref().to_string(), it.clone());
         }
-        // Visualizer items were already registered above (they exist at every tier).
+        // Visualizer items were already registered above.
     }
 
     app.set_menu(
@@ -355,14 +288,6 @@ fn apply_pro_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
             .build()?,
     )?;
     Ok(())
-}
-
-/// Rebuild the native menu for the current license (called from the frontend after a key
-/// is activated or deactivated). Pro build only.
-#[cfg(feature = "pro")]
-#[tauri::command]
-fn refresh_menu(app: tauri::AppHandle) -> Result<(), String> {
-    apply_pro_menu(&app).map_err(|e| e.to_string())
 }
 
 // ── Credential persistence (Keychain primary, file mirror fallback) ─────────────
@@ -381,7 +306,7 @@ fn refresh_menu(app: tauri::AppHandle) -> Result<(), String> {
 // lightly obfuscated (XOR + base64) so the file isn't casually readable; this is NOT
 // cryptography — the OS file permissions are the real protection. Once Developer ID
 // signing lands, the Keychain round-trips and this becomes a redundant mirror we can
-// encrypt or drop. This whole path is FREE (multi-server credential storage).
+// encrypt or drop. This path serves multi-server credential storage.
 
 const SECRET_PAD: &[u8] = b"eko-secret-pad-v1-not-for-real-security";
 
@@ -453,7 +378,7 @@ fn write_file_secrets(app: &tauri::AppHandle, map: &std::collections::HashMap<St
 }
 
 /// Store `value` for `key` — in the Keychain (when usable) and always in the file
-/// mirror so it survives relaunch on unsigned builds. Free feature.
+/// mirror so it survives relaunch on unsigned builds.
 #[tauri::command]
 fn secret_set(app: tauri::AppHandle, key: String, value: String) -> Result<(), String> {
     if keychain_usable() {
@@ -468,7 +393,7 @@ fn secret_set(app: tauri::AppHandle, key: String, value: String) -> Result<(), S
 }
 
 /// Retrieve a secret: prefer the Keychain (authoritative on signed builds), fall back
-/// to the file mirror. Returns `None` when neither has it. Free feature.
+/// to the file mirror. Returns `None` when neither has it.
 #[tauri::command]
 fn secret_get(app: tauri::AppHandle, key: String) -> Result<Option<String>, String> {
     if keychain_usable() {
@@ -483,7 +408,7 @@ fn secret_get(app: tauri::AppHandle, key: String) -> Result<Option<String>, Stri
         .and_then(|v| deobfuscate(v)))
 }
 
-/// Delete a secret from both stores; idempotent. Free feature.
+/// Delete a secret from both stores; idempotent.
 #[tauri::command]
 fn secret_delete(app: tauri::AppHandle, key: String) -> Result<(), String> {
     if keychain_usable() {
@@ -499,16 +424,13 @@ fn secret_delete(app: tauri::AppHandle, key: String) -> Result<(), String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    #[allow(unused_mut)]
     let mut builder = tauri::Builder::default()
         .manage(eko_core::engine::Engine::default())
         .manage(StreamOrigin::default())
         // The OpenSubsonic client — empty until the frontend calls `subsonic_set_config`.
-        // FREE: talking to your own server is not a Pro feature.
         .manage(commands::subsonic::SubsonicClient::default());
 
-    // Both builds: the checkmark-sync map. Free needs it for the Visualizer menu (Galaxy is
-    // free); the Pro build additionally uses it for the Skins menu.
+    // The checkmark-sync map for the Visualizer and Skins menus.
     builder = builder.manage(MenuItems::default());
 
     #[cfg(target_os = "macos")]
@@ -549,74 +471,10 @@ pub fn run() {
         .setup(|app| {
             let h = app.handle();
 
-            // ── Pro: full menu (app + Skins + Visualizer), license-aware ──────────────
-            // `apply_pro_menu` builds the whole menu from the on-disk license: licensed users
-            // get the Skins menu, the Pro visualizer presets, and a "Remove License" entry;
-            // unlicensed users get the app menu with "Enter License Key…" / "Get EKO Pro" plus
-            // the FREE Controls and Visualizer menus. The same function is re-run via the
-            // `refresh_menu` command after activate/deactivate so the Pro entries appear (or
-            // disappear) live, with no relaunch.
-            #[cfg(feature = "pro")]
-            {
-                apply_pro_menu(h)?;
-            }
+            // Native menu: app, Edit, Controls, Skins, Visualizer.
+            apply_menu(h)?;
 
-            // ── Free build: app menu + Controls (Sleep Timer) + Visualizer (Galaxy) ───
-            #[cfg(not(feature = "pro"))]
-            {
-                let about = AboutMetadata {
-                    name: Some("EKO".into()),
-                    version: Some(app.package_info().version.to_string()),
-                    copyright: Some("© 2026 Reactive Pixels".into()),
-                    comments: Some(
-                        "The beautiful native Mac client for Navidrome & self-hosted music.".into(),
-                    ),
-                    website: Some("https://github.com/reactivepixels/eko".into()),
-                    website_label: Some("GitHub".into()),
-                    ..Default::default()
-                };
-                let app_menu = SubmenuBuilder::new(h, "EKO")
-                    .item(&PredefinedMenuItem::about(
-                        h,
-                        Some("About EKO"),
-                        Some(about),
-                    )?)
-                    .separator()
-                    .item(&PredefinedMenuItem::hide(h, None)?)
-                    .separator()
-                    .item(&PredefinedMenuItem::quit(h, None)?)
-                    .build()?;
-                // Edit menu — REQUIRED on macOS so Cmd+X/C/V/A (and undo/redo) work in the
-                // webview's text fields, e.g. pasting a server password on the connect screen.
-                // Without a native Edit menu, WKWebView has no key equivalents and these silently
-                // no-op. (github.com/reactivepixels/eko#3)
-                let edit_menu = SubmenuBuilder::new(h, "Edit")
-                    .item(&PredefinedMenuItem::undo(h, None)?)
-                    .item(&PredefinedMenuItem::redo(h, None)?)
-                    .separator()
-                    .item(&PredefinedMenuItem::cut(h, None)?)
-                    .item(&PredefinedMenuItem::copy(h, None)?)
-                    .item(&PredefinedMenuItem::paste(h, None)?)
-                    .item(&PredefinedMenuItem::select_all(h, None)?)
-                    .build()?;
-                let controls_menu = build_controls_menu(h)?;
-                // Visualizer (Galaxy) — FREE. The "On" toggle here is the only way to open the
-                // overlay, so it must exist in the free build.
-                let (visualizer_menu, viz_items) = build_visualizer_menu(h, false)?;
-                {
-                    let st = h.state::<MenuItems>();
-                    let mut map = st.0.lock().unwrap();
-                    for it in &viz_items {
-                        map.insert(it.id().as_ref().to_string(), it.clone());
-                    }
-                }
-                let menu = MenuBuilder::new(h)
-                    .items(&[&app_menu, &edit_menu, &controls_menu, &visualizer_menu])
-                    .build()?;
-                app.set_menu(menu)?;
-            }
-
-            // Menu clicks → tell the frontend (both builds; sleep:* is a free menu). The
+            // Menu clicks → tell the frontend. The
             // frontend updates its store (the source of truth) + re-syncs any checkmarks.
             app.on_menu_event(move |app, event| {
                 let id = event.id().as_ref().to_string();
@@ -625,7 +483,6 @@ pub fn run() {
                     || id.starts_with("accent:")
                     || id.starts_with("theme:")
                     || id.starts_with("visualizer:")
-                    || id.starts_with("license:")
                 {
                     let _ = app.emit("menu-action", id);
                 }
@@ -645,14 +502,12 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             media::init(&h.clone());
 
-            // Offline cache — only compiled + initialised in Pro builds.
-            // The AppHandle is needed to resolve the cache directory; `eko-core` is
+            // Offline cache. The AppHandle is needed to resolve the cache directory; `eko-core` is
             // Tauri-free, so we resolve it here and pass the path in. This expression
             // is verbatim what `OfflineCache::init` used to run against the handle —
             // changing it would silently relocate every existing user's offline library.
             // `init` still appends the `offline/` subdirectory itself.
-            #[cfg(feature = "pro")]
-            app.manage(eko_core::pro::offline::OfflineCache::init(
+            app.manage(eko_core::offline::OfflineCache::init(
                 h.path()
                     .app_cache_dir()
                     .unwrap_or_else(|_| std::path::PathBuf::from(".")),
@@ -660,9 +515,7 @@ pub fn run() {
 
             Ok(())
         })
-        // ── Unified command handler ─────────────────────────────────────────────
-        // Free commands are always present.  Pro commands are wrapped in
-        // `#[cfg(feature = "pro")]` so they compile away in the free build.
+        // ── Command handler ─────────────────────────────────────────────────────
         .invoke_handler(tauri::generate_handler![
             commands::metadata::read_metadata,
             commands::metadata::scan_music_folder,
@@ -702,17 +555,17 @@ pub fn run() {
             commands::player::player_sleep_in,
             commands::player::player_cancel_sleep,
             commands::player::player_restart,
-            // ── The bit-perfect seal (free — ONE derivation for the GUI and the CLI) ──
+            // ── The bit-perfect seal (ONE derivation for the GUI and the CLI) ──
             commands::signal::signal_path,
             commands::signal::signal_replaygain,
             set_stream_origin,
-            // ── Keychain commands (free — multi-server credential storage) ──
+            // ── Keychain commands (multi-server credential storage) ──
             secret_set,
             secret_get,
             secret_delete,
-            // ── Visualizer menu sync (free — Galaxy ships in every build) ───
+            // ── Visualizer menu sync ───
             sync_visualizer,
-            // ── OpenSubsonic (free — `eko-net`; credentials never reach the webview) ──
+            // ── OpenSubsonic (`eko-net`; credentials never reach the webview) ──
             commands::subsonic::subsonic_set_config,
             commands::subsonic::subsonic_ping,
             commands::subsonic::subsonic_get_albums,
@@ -730,39 +583,18 @@ pub fn run() {
             commands::subsonic::subsonic_scrobble,
             commands::subsonic::subsonic_get_lyrics_by_song_id,
             commands::subsonic::subsonic_get_lyrics_legacy,
-            // ── Pro commands (compiled away in free build) ──────────────────
-            #[cfg(feature = "pro")]
+            // ── Menu sync + offline cache + parametric EQ ─────────────────
             sync_menu,
-            #[cfg(feature = "pro")]
-            refresh_menu,
-            #[cfg(feature = "pro")]
-            commands::engine::engine_play_cached,
-            #[cfg(feature = "pro")]
             commands::engine::engine_set_param_eq,
-            #[cfg(feature = "pro")]
             commands::engine::engine_eq_curve,
-            #[cfg(feature = "pro")]
             commands::engine::engine_parse_autoeq,
-            #[cfg(feature = "pro")]
             commands::engine::engine_import_autoeq_file,
-            #[cfg(feature = "pro")]
             commands::offline::cache_track,
-            #[cfg(feature = "pro")]
             commands::offline::cache_album,
-            #[cfg(feature = "pro")]
             commands::offline::remove_offline,
-            #[cfg(feature = "pro")]
             commands::offline::offline_list,
-            #[cfg(feature = "pro")]
             commands::offline::offline_stats,
-            #[cfg(feature = "pro")]
             commands::offline::set_cache_limit,
-            #[cfg(feature = "pro")]
-            commands::license::license_status,
-            #[cfg(feature = "pro")]
-            commands::license::license_activate,
-            #[cfg(feature = "pro")]
-            commands::license::license_deactivate,
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")

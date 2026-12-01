@@ -1,5 +1,5 @@
 /**
- * PorcelainShell — the default (free) theme's Shell.
+ * PorcelainShell: the default theme's Shell.
  *
  * Owns the full Porcelain main-window composition: top bar + sidebar + main (Library /
  * Now Playing) + transport + queue + lyrics. Reads the shared headless hooks; this is the

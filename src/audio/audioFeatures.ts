@@ -4,8 +4,6 @@
  * Consumes raw 32-band spectrum data (0..1) from the Rust engine (via useSpectrum)
  * and derives the feature set needed by GPU visualizers.
  *
- * IMPORTANT: no import from @pro or src/pro — this file must compile in the free build.
- *
  * Feature pipeline ported from concepts/viz-galaxy.html's updateFeatures / updateClock
  * (LIVE path only — the offline whole-song pre-analysis is NOT ported).
  */

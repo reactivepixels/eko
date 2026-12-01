@@ -1,7 +1,7 @@
 import { useUpdaterStore } from "../store/useUpdaterStore";
 
 // ---------------------------------------------------------------------------
-// UpdatePanel — "Check for Updates" section in the sidebar
+// UpdatePanel: "Check for Updates" section in the sidebar
 //
 // Rendered below ProPanel. The panel is always visible so users can manually
 // trigger a check. On launch a silent background check runs from App.tsx.
@@ -43,7 +43,7 @@ export function UpdatePanel() {
       {isUpToDate && (
         <div className="update-actions">
           <span
-            className="pro-action-link"
+            className="panel-link"
             onClick={() => void checkManual()}
             role="button"
             tabIndex={0}
@@ -118,10 +118,10 @@ export function UpdatePanel() {
       {/* ── Error ───────────────────────────────────────── */}
       {isError && (
         <div className="update-error">
-          <div className="pro-error">{error}</div>
+          <div className="panel-error">{error}</div>
           <div className="update-actions">
             <span
-              className="pro-action-link"
+              className="panel-link"
               onClick={() => void checkManual()}
               role="button"
               tabIndex={0}
@@ -132,7 +132,7 @@ export function UpdatePanel() {
               Retry
             </span>
             <span
-              className="pro-action-link"
+              className="panel-link"
               onClick={dismiss}
               role="button"
               tabIndex={0}

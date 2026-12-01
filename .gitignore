@@ -26,11 +26,5 @@ dist-ssr
 # Local-only working notes (never push)
 docs/internal/
 
-# Dev signing keys — NEVER commit the private key
+# Dev signing keys: NEVER commit the private key
 dev-keys/
-src/pro/
-src-tauri/src/pro/
-src-tauri/examples/
-
-# AI context — local only, never in the public repo
-CLAUDE.md

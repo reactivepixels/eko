@@ -14,25 +14,12 @@ description = "The beautiful native Mac client for Navidrome & self-hosted music
 name = "eko_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
-# ── Open-core feature flags ────────────────────────────────────────────────────
-#
-# `pro` (default OFF) gates:
-#   - license validation / trial management (license.rs)
-#   - offline cache / encrypted playback (offline.rs + engine Source::Cached)
-#   - parametric EQ + AutoEQ (ParamBand* types + engine_set_param_eq etc.)
-#
-# The free (default) build compiles and runs without any Pro source present.
-# `keyring` (Keychain) is FREE — secure credential storage for multi-server is a
-# free table-stakes feature, not a Pro feature.
-[features]
-pro = ["eko-core/pro"]
-
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
 eko-core = { path = "../eko-core" }
-# OpenSubsonic / Navidrome client — FREE, no feature gate. Owns the server credentials
+# OpenSubsonic / Navidrome client. Owns the server credentials
 # and every API call; this crate only wraps it in `#[tauri::command]` shims.
 eko-net = { path = "../eko-net" }
 tauri = { version = "2", features = ["macos-private-api", "protocol-asset"] }
@@ -46,11 +33,8 @@ reqwest = { version = "0.12", features = ["blocking"] }
 url = "2"
 tauri-plugin-updater = "2.10.1"
 tauri-plugin-process = "2.3.1"
-# Keychain integration — always compiled (multi-server credential storage is a free feature).
+# Keychain integration: multi-server credential storage.
 keyring = "3"
-
-# The Pro-only examples (gen_keypair / mint_license / verify_license) moved to
-# crates/eko-core with the licensing code — see crates/eko-core/Cargo.toml.
 
 [dev-dependencies]
 tempfile = "3"

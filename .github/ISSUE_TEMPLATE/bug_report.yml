@@ -4,7 +4,7 @@ labels: ["bug"]
 body:
   - type: markdown
     attributes:
-      value: Thanks for helping make EKO better. Please fill in what you can — detail helps a lot.
+      value: Thanks for helping make EKO better. Please fill in what you can. Detail helps a lot.
   - type: textarea
     id: what
     attributes:

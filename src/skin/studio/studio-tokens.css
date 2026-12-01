@@ -1,0 +1,111 @@
+/* ============================================================
+   STUDIO — token blocks only (global custom properties).
+   Studio runs on the SHARED shell (chrome + DeckShell/TransportShell);
+   these tokens restyle that shared anatomy in Studio's warm material.
+   Attribute selectors stay un-hashed; custom properties must be global
+   so the shared chrome + Studio's control variants reference them via
+   var(). The control-variant classes live in StudioDeck.module.css and
+   StudioTransport.module.css (imported by variants.tsx).
+   ============================================================ */
+[data-skin="studio"] {
+  --sl-face: #f3f1ec; /* matte control face */
+  --sl-face-lo: #e7e3da; /* recessed / empty art tile */
+  --sl-sh: 62, 58, 50; /* warm shadow rgb (not black) */
+  --sl-label: #a4a096; /* mono micro-label */
+  --sl-mono: "SF Mono", ui-monospace, "Roboto Mono", Menlo, monospace;
+  /* transport-specific tokens */
+  --st-face: #f3f1ec;
+  --st-face-lo: #e7e3da;
+  --st-sh: 62, 58, 50;
+  --st-gauge: #26252b; /* SVG gauge arc track colour */
+
+  /* neu.css CHROME contract — so the shared shell (display / SignalPath / EQ-side / library /
+     queue) renders in Studio's warm material. Mirrors aether.css. NO --accent
+     (inherits the selected [data-accent]). Studio's flat-matte identity lives in its control
+     VARIANTS; the chrome uses the shared dual-soft shadow model, warm-tinted. */
+  --bg: #e4e0d8;
+  --bg2: #efece6;
+  --light: #ffffff;
+  --dark: #d2ccc0;
+  --ink: #3b3933;
+  --ink-2: #65625a;
+  --ink-3: #a4a096;
+  --line: rgba(62, 58, 50, 0.14);
+  --out: 6px 6px 14px var(--dark), -6px -6px 14px var(--light);
+  --out-sm: 4px 4px 9px var(--dark), -4px -4px 9px var(--light);
+  --out-xs: 2px 2px 5px var(--dark), -2px -2px 5px var(--light);
+  --bevel:
+    inset 1px 1px 1.5px rgba(255, 255, 255, 0.8), inset -1px -1px 1.5px rgba(62, 58, 50, 0.06);
+  --in: inset 4px 4px 9px var(--dark), inset -4px -4px 9px var(--light);
+  --in-deep: inset 6px 6px 13px var(--dark), inset -5px -5px 11px var(--light);
+  --lift: 0 16px 30px -10px rgba(62, 58, 50, 0.4), 0 4px 10px -4px rgba(62, 58, 50, 0.24);
+  --lift-sm: 0 7px 14px -4px rgba(62, 58, 50, 0.28), 0 2px 5px rgba(62, 58, 50, 0.16);
+  --screen: #e7e3da;
+  --art-bg: #e7e3da;
+  --hover: rgba(62, 58, 50, 0.08);
+  --spec-rgb: 64, 59, 52;
+  color-scheme: light;
+}
+[data-skin="studio"][data-theme="dark"] {
+  /* WARM dark device (matches the concept) — was cool blue-gray from the original StudioLibrary. */
+  --sl-face: #2b2824;
+  --sl-face-lo: #211e1b;
+  --sl-sh: 0, 0, 0;
+  --sl-label: #746f66;
+  /* transport-specific dark tokens */
+  --st-face: #2b2824;
+  --st-face-lo: #211e1b;
+  --st-sh: 0, 0, 0;
+  --st-gauge: #48433b;
+
+  /* neu.css CHROME contract (dark) */
+  --bg: #191714;
+  --bg2: #201d18;
+  --light: rgba(255, 255, 255, 0.05);
+  --dark: #0c0b09;
+  --ink: #ece8e0;
+  --ink-2: #a8a39a;
+  --ink-3: #8a857c;
+  --line: rgba(255, 255, 255, 0.06);
+  --out: 6px 6px 14px var(--dark), -4px -4px 11px var(--light);
+  --out-sm: 4px 4px 9px var(--dark), -2px -2px 7px var(--light);
+  --out-xs: 2px 2px 5px var(--dark), -1px -1px 4px var(--light);
+  --bevel: inset 1px 1px 1px rgba(255, 255, 255, 0.06), inset -1px -1px 1px rgba(0, 0, 0, 0.4);
+  --in: inset 4px 4px 9px var(--dark), inset -3px -3px 8px var(--light);
+  --in-deep: inset 6px 6px 13px var(--dark), inset -4px -4px 10px var(--light);
+  --lift: 0 16px 32px rgba(0, 0, 0, 0.6), 0 3px 8px rgba(0, 0, 0, 0.45);
+  --lift-sm: 0 7px 16px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.4);
+  --art-bg: #211e1b;
+  --hover: rgba(255, 255, 255, 0.05);
+  color-scheme: dark;
+  /* spectrum: warm dark screen + warm off-white dots (Porcelain's were cool) */
+  --screen: #1b1814;
+  --spec-rgb: 232, 228, 219;
+}
+
+/* Studio meter material — matches kit-studio (.meter/.mbar) over the shared <Meter>. */
+[data-skin="studio"] .meter {
+  padding: 9px 12px;
+  background: var(--sl-face);
+  box-shadow:
+    inset 2px 2px 5px rgba(var(--sl-sh), 0.18),
+    inset -2px -2px 5px rgba(255, 255, 255, 0.85);
+}
+/* Off segments only, so the shared lit colour (.mbar[data-lit="1"] in neu.css) is never
+   overridden by the off colour. */
+[data-skin="studio"] .mbar:not([data-lit="1"]) {
+  background: #ddd9d0;
+  box-shadow: inset 0 1px 1px rgba(var(--sl-sh), 0.18);
+  transition:
+    background 0.06s,
+    box-shadow 0.06s;
+}
+[data-skin="studio"][data-theme="dark"] .meter {
+  box-shadow:
+    inset 3px 3px 8px rgba(0, 0, 0, 0.6),
+    inset -2px -2px 5px rgba(255, 255, 255, 0.04);
+}
+[data-skin="studio"][data-theme="dark"] .mbar:not([data-lit="1"]) {
+  background: #3a362f;
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.45);
+}

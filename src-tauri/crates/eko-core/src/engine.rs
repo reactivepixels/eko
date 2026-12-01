@@ -211,13 +211,10 @@ const EQ_FREQS: [f32; 10] = [
 /// conservative; real-world content is ≤ 8 channels.
 const MAX_CH: usize = 8;
 
-/// Maximum number of biquad stages in the unified band_state array. When Pro is
-/// disabled this is 10 (graphic EQ). When Pro is enabled it grows to MAX_PARAM_BANDS
-/// to also serve the parametric EQ cascade — the same array serves both paths.
-#[cfg(not(feature = "pro"))]
-const MAX_BAND_STATE: usize = 10;
-#[cfg(feature = "pro")]
-const MAX_BAND_STATE: usize = crate::pro::param_eq::MAX_PARAM_BANDS;
+/// Maximum number of biquad stages in the unified band_state array. Sized to
+/// MAX_PARAM_BANDS so the same array serves the 10-band graphic EQ and the parametric
+/// EQ cascade.
+const MAX_BAND_STATE: usize = crate::param_eq::MAX_PARAM_BANDS;
 
 /// Snapshot of the EQ parameters written by `engine_set_eq` and read by the cpal
 /// callback. Cloned in full each time the callback enters the DSP path.
@@ -249,22 +246,21 @@ impl EqParams {
     }
 }
 
-// The biquad filter lives in `crate::biquad` (free DSP) so the
-// graphic EQ here and the Pro parametric EQ build coefficients from one source.
+// The biquad filter lives in `crate::biquad` so the
+// graphic EQ here and the parametric EQ build coefficients from one source.
 use crate::biquad::Biquad;
 
-// ── EQ mode (free: Graphic only; pro: Graphic | Parametric) ──────────────────
+// ── EQ mode (Graphic | Parametric) ───────────────────────────────────────────
 
 /// Which EQ is routed to the DSP path. Only one can be active at a time so the
 /// bypass (bit-perfect) condition remains unambiguous.
-#[derive(Clone, Copy, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum EqMode {
-    /// 10-band graphic EQ (the free / default mode).
+    /// 10-band graphic EQ (the default mode).
     #[default]
     Graphic,
-    /// N-band parametric EQ (Pro feature).
-    #[cfg(feature = "pro")]
+    /// N-band parametric EQ.
     Parametric,
 }
 
@@ -290,9 +286,8 @@ struct DspSnapshot {
     mode: EqMode,
     /// Graphic EQ parameters (10-band).
     graphic: EqParams,
-    /// Parametric EQ parameters (Pro). Only populated when `feature = "pro"`.
-    #[cfg(feature = "pro")]
-    parametric: crate::pro::param_eq::ParamEqParams,
+    /// Parametric EQ parameters.
+    parametric: crate::param_eq::ParamEqParams,
 }
 
 impl DspSnapshot {
@@ -301,7 +296,6 @@ impl DspSnapshot {
     fn eq_active(&self) -> bool {
         match self.mode {
             EqMode::Graphic => self.graphic.active(),
-            #[cfg(feature = "pro")]
             EqMode::Parametric => self.parametric.active(),
         }
     }
@@ -310,17 +304,10 @@ impl DspSnapshot {
 /// A queued next source for gapless continuation, set via [`engine_enqueue`] and consumed
 /// by the decode loop at end-of-track when its sample rate matches the open stream.
 ///
-/// `Source::Cached` is a Pro feature — it plays from the offline encrypted cache.
+/// A cached offline track is a plain file, so it plays as `Source::File`.
 pub enum Source {
     File(String),
     Url(String),
-    /// Play from the offline encrypted cache (Pro only). `plain_len` is the original
-    /// plaintext file size stored in the cache index (required for seek).
-    #[cfg(feature = "pro")]
-    Cached {
-        track_id: String,
-        plain_len: u64,
-    },
 }
 
 /// Index of the segment (track) that contains interleaved sample position `pos`.
@@ -507,8 +494,7 @@ pub struct Inner {
 #[derive(Clone)]
 struct Settings {
     eq: EqParams,
-    #[cfg(feature = "pro")]
-    param_eq: crate::pro::param_eq::ParamEqParams,
+    param_eq: crate::param_eq::ParamEqParams,
     eq_mode: EqMode,
     /// Output gain from the volume dial, already squared.
     vol_gain: f32,
@@ -518,8 +504,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             eq: EqParams::default(),
-            #[cfg(feature = "pro")]
-            param_eq: crate::pro::param_eq::ParamEqParams::default(),
+            param_eq: crate::param_eq::ParamEqParams::default(),
             eq_mode: EqMode::default(),
             vol_gain: 1.0,
         }
@@ -532,7 +517,6 @@ impl Settings {
         DspSnapshot {
             mode: self.eq_mode,
             graphic: self.eq.clone(),
-            #[cfg(feature = "pro")]
             parametric: self.param_eq.clone(),
         }
     }
@@ -729,7 +713,7 @@ pub(crate) struct OpenSource {
 /// stderr, where it can reach a terminal scrollback, a log file, or a shared CI record.
 ///
 /// This is the same hazard `eko_net::client::safe_message` exists to strip on the
-/// Subsonic API path, and `pro::offline::safe_reqwest` on the download path — fixed the
+/// Subsonic API path, and `offline::safe_reqwest` on the download path, fixed the
 /// same way. No scrubber is needed on top: this site never wraps the error in an
 /// `io::Error`, so `without_url` reaches it directly.
 ///
@@ -740,8 +724,8 @@ fn safe_fetch_message(e: reqwest::Error) -> String {
     e.without_url().to_string()
 }
 
-/// Open a local file, server URL, or cached encrypted file: start any download, probe the
-/// container, and build a decoder. Returns `None` on any failure.
+/// Open a local file (a cached offline track is one too) or a server URL: start any
+/// download, probe the container, and build a decoder. Returns `None` on any failure.
 fn open_source(src: Source) -> Option<OpenSource> {
     let (mss, ext): (MediaSourceStream, Option<String>) = match src {
         Source::File(path) => {
@@ -752,56 +736,6 @@ fn open_source(src: Source) -> Option<OpenSource> {
                 .map(|s| s.to_string());
             (
                 MediaSourceStream::new(Box::new(file), Default::default()),
-                ext,
-            )
-        }
-        #[cfg(feature = "pro")]
-        Source::Cached {
-            track_id,
-            plain_len,
-        } => {
-            use crate::pro::offline::EncryptedFileSource;
-            let cache_dir = {
-                let base = std::env::var("HOME")
-                    .map(std::path::PathBuf::from)
-                    .unwrap_or_else(|_| std::env::temp_dir());
-                base.join("Library/Caches/com.reactivepixels.eko/offline")
-            };
-            let sanitized: String = track_id
-                .chars()
-                .map(|c| {
-                    if c.is_alphanumeric() || c == '-' || c == '_' {
-                        c
-                    } else {
-                        '_'
-                    }
-                })
-                .collect();
-            let enc_path = cache_dir.join(format!("{sanitized}.enc"));
-            let codec_hint = {
-                let idx_path = cache_dir.join("index.json");
-                std::fs::read_to_string(&idx_path)
-                    .ok()
-                    .and_then(|s| {
-                        let v: serde_json::Value = serde_json::from_str(&s).ok()?;
-                        v["entries"].as_array()?.iter().find_map(|e| {
-                            if e["trackId"].as_str()? == track_id {
-                                e["codec"].as_str().map(|c| c.to_string())
-                            } else {
-                                None
-                            }
-                        })
-                    })
-                    .unwrap_or_default()
-            };
-            let src = EncryptedFileSource::open(&enc_path, plain_len).ok()?;
-            let ext = if codec_hint.is_empty() {
-                None
-            } else {
-                Some(codec_hint)
-            };
-            (
-                MediaSourceStream::new(Box::new(src), Default::default()),
                 ext,
             )
         }
@@ -1037,7 +971,7 @@ fn decode_and_play(
     let cb = shared.clone();
     let err_shared = shared.clone();
     // Unified per-band, per-channel biquad delay state. Sized to MAX_BAND_STATE so the
-    // same array serves the graphic EQ (free) and the parametric EQ (pro).
+    // same array serves the graphic EQ and the parametric EQ.
     // Owned entirely by the audio thread — never shared, never locked.
     let mut band_state = [[(0.0f32, 0.0f32); MAX_CH]; MAX_BAND_STATE];
     let alive = OutputAlive::new();
@@ -1064,7 +998,6 @@ fn decode_and_play(
                         packed[..10].copy_from_slice(&c);
                         (10f32.powf(dsp.graphic.preamp / 20.0), packed, 10usize)
                     }
-                    #[cfg(feature = "pro")]
                     EqMode::Parametric => {
                         // `param_eq` builds the shared `Biquad` directly — no type bridge.
                         let (pc, n) = dsp.parametric.build_coeffs(out_rate as f32);
@@ -1494,28 +1427,6 @@ impl Engine {
         stub()
     }
 
-    /// Play a cached offline track by Subsonic track ID (Pro only).
-    #[cfg(feature = "pro")]
-    pub fn play_cached(&self, track_id: String, plain_len: u64) -> EngineStatus {
-        let (shared, rx, dsp_out) = start_session(self, Arc::new(NoNext));
-        let dev = self.device_pref.lock().unwrap().clone();
-        std::thread::spawn(move || {
-            decode_and_play(
-                First::Source(Source::Cached {
-                    track_id,
-                    plain_len,
-                }),
-                String::new(),
-                0,
-                shared,
-                rx,
-                dev,
-                dsp_out,
-            )
-        });
-        stub()
-    }
-
     /// Choose the output device by name (None / empty = system default).
     pub fn set_device(&self, name: Option<String>) {
         *self.device_pref.lock().unwrap() = name.filter(|s| !s.is_empty());
@@ -1566,8 +1477,8 @@ impl Engine {
             let mut s = self.settings.lock().unwrap();
             s.eq.enabled = enabled;
             s.eq.preamp = preamp as f32;
-            for i in 0..10 {
-                s.eq.gains[i] = gains.get(i).copied().unwrap_or(0.0);
+            for (i, g) in s.eq.gains.iter_mut().enumerate() {
+                *g = gains.get(i).copied().unwrap_or(0.0);
             }
         }
         self.publish_dsp();
@@ -1579,28 +1490,18 @@ impl Engine {
         self.publish_dsp();
     }
 
-    /// Set the parametric EQ configuration (Pro only).
-    ///
-    /// The Pro *entitlement* check is NOT here: it needs a `tauri::AppHandle` to locate
-    /// the licence file, so it stays in `eko-tauri`'s `engine_set_param_eq` wrapper and
-    /// still runs before this method is ever called.
-    #[cfg(feature = "pro")]
-    pub fn set_param_eq(
-        &self,
-        enabled: bool,
-        preamp: f64,
-        bands: Vec<crate::pro::param_eq::ParamBand>,
-    ) {
+    /// Set the parametric EQ configuration.
+    pub fn set_param_eq(&self, enabled: bool, preamp: f64, bands: Vec<crate::param_eq::ParamBand>) {
         {
             let mut s = self.settings.lock().unwrap();
             let p = &mut s.param_eq;
             p.enabled = enabled;
             p.preamp = preamp as f32;
-            p.bands = [None; crate::pro::param_eq::MAX_PARAM_BANDS];
-            let count = bands.len().min(crate::pro::param_eq::MAX_PARAM_BANDS);
+            p.bands = [None; crate::param_eq::MAX_PARAM_BANDS];
+            let count = bands.len().min(crate::param_eq::MAX_PARAM_BANDS);
             for (i, b) in bands
                 .into_iter()
-                .take(crate::pro::param_eq::MAX_PARAM_BANDS)
+                .take(crate::param_eq::MAX_PARAM_BANDS)
                 .enumerate()
             {
                 p.bands[i] = Some(b);
@@ -1758,13 +1659,12 @@ pub fn list_devices() -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Compute the parametric EQ frequency-response curve for the on-screen preview
-/// (Pro only). Returns `CURVE_POINTS + 1` summed-magnitude values (dB, clamped to
+/// Compute the parametric EQ frequency-response curve for the on-screen preview.
+/// Returns `CURVE_POINTS + 1` summed-magnitude values (dB, clamped to
 /// ±20) over a log-spaced grid from 20 Hz to 20 kHz at 48 kHz. Built from the SAME
 /// `Biquad` coefficients the audio path uses, so the curve can't drift from what's
 /// audible — there is no separate response math anywhere else.
-#[cfg(feature = "pro")]
-pub fn eq_curve(bands: Vec<crate::pro::param_eq::ParamBand>, preamp: f64) -> Vec<f32> {
+pub fn eq_curve(bands: Vec<crate::param_eq::ParamBand>, preamp: f64) -> Vec<f32> {
     const CURVE_POINTS: usize = 200;
     const F_MIN: f32 = 20.0;
     const F_MAX: f32 = 20_000.0;
@@ -1792,26 +1692,18 @@ pub fn eq_curve(bands: Vec<crate::pro::param_eq::ParamBand>, preamp: f64) -> Vec
         .collect()
 }
 
-/// Parse an AutoEQ `ParametricEQ.txt` text and return the bands + preamp (Pro only).
-///
-/// As with [`Engine::set_param_eq`], the Pro entitlement check stays in the
-/// `eko-tauri` wrapper — it needs a `tauri::AppHandle` to find the licence file.
-#[cfg(feature = "pro")]
+/// Parse an AutoEQ `ParametricEQ.txt` text and return the bands + preamp.
 pub fn parse_autoeq(text: String) -> Result<serde_json::Value, String> {
-    let (preamp, bands) = crate::pro::param_eq::parse_autoeq(&text)?;
+    let (preamp, bands) = crate::param_eq::parse_autoeq(&text)?;
     let v = serde_json::json!({ "preamp": preamp, "bands": bands });
     Ok(v)
 }
 
-/// Read an AutoEQ `ParametricEQ.txt` file at the given absolute path and parse it (Pro only).
-///
-/// As with [`Engine::set_param_eq`], the Pro entitlement check stays in the
-/// `eko-tauri` wrapper — it needs a `tauri::AppHandle` to find the licence file.
-#[cfg(feature = "pro")]
+/// Read an AutoEQ `ParametricEQ.txt` file at the given absolute path and parse it.
 pub fn import_autoeq_file(path: String) -> Result<serde_json::Value, String> {
     let text = std::fs::read_to_string(&path)
         .map_err(|e| format!("Failed to read file '{}': {}", path, e))?;
-    let (preamp, bands) = crate::pro::param_eq::parse_autoeq(&text)?;
+    let (preamp, bands) = crate::param_eq::parse_autoeq(&text)?;
     let v = serde_json::json!({ "preamp": preamp, "bands": bands });
     Ok(v)
 }
@@ -2015,7 +1907,7 @@ mod tests {
         assert_eq!(src.seek(SeekFrom::Current(-3)).unwrap(), 7);
     }
 
-    // ── Lock-free DSP snapshot tests (free mode) ─────────────────────────────
+    // ── Lock-free DSP snapshot tests (graphic mode) ─────────────────────────────
 
     #[test]
     fn dsp_snapshot_default_is_bitperfect() {
@@ -2044,8 +1936,7 @@ mod tests {
                 gains,
                 ..Default::default()
             },
-            #[cfg(feature = "pro")]
-            parametric: crate::pro::param_eq::ParamEqParams::default(),
+            parametric: crate::param_eq::ParamEqParams::default(),
         };
         input.write(active_snap);
 
@@ -2063,10 +1954,9 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "pro")]
     #[test]
     fn eq_curve_contract() {
-        use crate::pro::param_eq::{ParamBand, ParamBandType};
+        use crate::param_eq::{ParamBand, ParamBandType};
         // Contract the frontend (`buildResponsePath`) relies on: a 201-point curve over
         // the log grid 20 Hz–20 kHz. If the point count or range drifts, the preview's
         // x-axis silently misaligns from the band markers.

@@ -1006,8 +1006,8 @@ pub struct App {
     /// than passing `1.0`, for the `EqState::default()` reason: a hardcoded
     /// constant standing in for a value is honest right up to the commit that
     /// gives the value somewhere else to come from, and then it is a lie that
-    /// compiles. One `f32` is what immunity costs if volume ever comes back —
-    /// as a Pro feature, as a mute, as anything.
+    /// compiles. One `f32` is what immunity costs if volume ever comes back,
+    /// in any form.
     volume: f32,
     /// Latest spectrum magnitudes from the engine. Empty until a session
     /// reports one — the footer draws a floor, never a guess.
@@ -1989,8 +1989,8 @@ impl App {
     /// [`enabling_the_eq_with_a_raised_band_breaks_the_seal`].
     ///
     /// The parametric fields inside that `EqState` stay at their defaults, which
-    /// is again the truth rather than a convenience: parametric EQ is Pro and
-    /// this crate is FREE.
+    /// is again the truth rather than a convenience: this crate has no
+    /// parametric EQ.
     ///
     /// [`enabling_the_eq_with_a_raised_band_breaks_the_seal`]: App::seal_input
     #[must_use]
@@ -3803,21 +3803,12 @@ impl App {
     ///
     /// # Sequential, not gapless — and stated rather than left to be noticed
     ///
-    /// `eko-core` can join two tracks without a seam via `Engine::enqueue`, and
-    /// the desktop app uses it. **`eko-cli` cannot call it at all.** The method's
-    /// signature changes arity under the `pro` feature — `(path, url)` free,
-    /// `(path, url, track_id, plain_len)` Pro — and the project gate builds this
-    /// whole workspace both ways (`cargo test` and `cargo test --features pro`),
-    /// with Cargo unifying `eko-core`'s features across it. So a call written for
-    /// one build fails to compile in the other, and the only fix is a
-    /// `#[cfg(feature = "pro")]` seam. `eko-cli` is FREE: it has no `pro` feature
-    /// to gate on and will not grow one.
-    ///
-    /// So each track starts a fresh engine session, and there is an audible gap at
-    /// every boundary — the length of opening a file, or of the first HTTP round
-    /// trip for a stream. That is a real cost and it is not disguised anywhere.
-    /// The fix is a free-signature `enqueue` in `eko-core`, which is outside this
-    /// task's blast radius.
+    /// `eko-core` can join two tracks without a seam, and the desktop app uses it.
+    /// **`eko-cli` does not.** Each track starts a fresh engine session, so there is
+    /// an audible gap at every boundary: the length of opening a file, or of the
+    /// first HTTP round trip for a stream. That is a real cost and it is not
+    /// disguised anywhere. Joining tracks from the CLI is outside this task's blast
+    /// radius.
     ///
     /// One thing worth recording while it is fresh: gapless would **not** have
     /// endangered the seal. `eko-core` only continues into the next source when
@@ -7393,7 +7384,7 @@ mod tests {
     /// immunity was documented and not enforced.
     ///
     /// The field is kept so the seal follows *automatically* if volume ever
-    /// comes back — as a Pro feature, as a mute, as anything — and an immunity
+    /// comes back, in any form, and an immunity
     /// nothing enforces is not one. So this writes the private field directly,
     /// from the module that owns it, and demands the seal follow it somewhere
     /// other than unity. Replace the read with a constant and this goes red.
