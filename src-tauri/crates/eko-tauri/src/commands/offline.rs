@@ -103,14 +103,18 @@ pub fn cache_album(
     )
 }
 
-/// Remove a cached track's offline copy.
+/// Remove a cached track's offline copy. `server` names whose copy (the Offline list
+/// passes the row's own server); without it the connected server's copy goes, and with
+/// nothing connected either, every server's copy of that id.
 #[tauri::command]
 pub fn remove_offline(
     track_id: String,
+    server: Option<String>,
     cache: tauri::State<OfflineCache>,
     client: tauri::State<SubsonicClient>,
 ) -> Result<(), String> {
-    cache.remove(current_server(&client).as_deref(), &track_id)
+    let server = server.or_else(|| current_server(&client));
+    cache.remove(server.as_deref(), &track_id)
 }
 
 /// List the cached entries of the connected server (every server's when none is connected).

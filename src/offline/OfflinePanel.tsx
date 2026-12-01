@@ -13,7 +13,7 @@
  */
 
 import { useEffect, useState } from "react";
-import { useOfflineStore } from "./useOfflineStore";
+import { useOfflineStore, entryKey, type CacheEntry } from "./useOfflineStore";
 
 // ── OfflineView (library section) ─────────────────────────────────────────────
 
@@ -32,12 +32,13 @@ export function OfflineView() {
     void load();
   }, [load]);
 
-  const remove = async (id: string) => {
-    setBusy((b) => ({ ...b, [id]: true }));
+  const remove = async (e: CacheEntry) => {
+    const key = entryKey(e);
+    setBusy((b) => ({ ...b, [key]: true }));
     try {
-      await removeOffline(id);
+      await removeOffline(e.trackId, e.server ?? null);
     } finally {
-      setBusy((b) => ({ ...b, [id]: false }));
+      setBusy((b) => ({ ...b, [key]: false }));
     }
   };
 
@@ -122,18 +123,18 @@ export function OfflineView() {
       {entries.length > 0 && (
         <div className="tracklist">
           {entries.map((e) => (
-            <div key={e.trackId} className="trow offline-trow">
+            <div key={entryKey(e)} className="trow offline-trow">
               <span className="tt">{e.trackId}</span>
               <span className="du">
                 {e.codec ? e.codec.toUpperCase() : "Audio"} · {formatBytes(e.bytes)}
               </span>
               <button
                 className="offline-remove-btn"
-                onClick={() => void remove(e.trackId)}
-                disabled={!!busy[e.trackId]}
+                onClick={() => void remove(e)}
+                disabled={!!busy[entryKey(e)]}
                 title="Remove offline copy"
               >
-                {busy[e.trackId] ? "…" : "✕"}
+                {busy[entryKey(e)] ? "…" : "✕"}
               </button>
             </div>
           ))}

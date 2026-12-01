@@ -95,9 +95,9 @@ export function offlineTrackMenuItems(track: Track | undefined): MenuItem[] {
   const subsonicId = track?.subsonicId;
   if (!track || !subsonicId) return [];
 
-  const { entries, progress, cacheTrack, removeOffline } = useOfflineStore.getState();
+  const { entries, progress, cacheTrack, removeOffline, server } = useOfflineStore.getState();
 
-  if (isOffline(entries, subsonicId)) {
+  if (isOffline(entries, subsonicId, server)) {
     return [
       { separator: true },
       {
@@ -185,7 +185,7 @@ export function offlineAlbumMenuItems(albumId: string): MenuItem[] {
 async function cacheAlbum(albumId: string): Promise<void> {
   try {
     const { songs } = await getAlbum(albumId);
-    const { entries, progress, cacheAlbum: queue } = useOfflineStore.getState();
+    const { entries, progress, cacheAlbum: queue, server } = useOfflineStore.getState();
 
     const trackIds: string[] = [];
     const downloadUrls: NonNullable<SubSong["downloadUrl"]>[] = [];
@@ -194,7 +194,7 @@ async function cacheAlbum(albumId: string): Promise<void> {
       // No `download` URL → no original bytes. Skipped, never swapped for `streamSrcUrl`.
       if (!s.downloadUrl) continue;
       // Cached (predicate matches Rust's: present and not partial) or already in flight.
-      if (isOffline(entries, s.id)) continue;
+      if (isOffline(entries, s.id, server)) continue;
       if (progress[s.id]?.status === "downloading") continue;
       trackIds.push(s.id);
       downloadUrls.push(s.downloadUrl);

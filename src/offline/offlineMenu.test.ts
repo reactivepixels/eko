@@ -75,9 +75,13 @@ function localTrack(overrides: Partial<Track> = {}): Track {
   };
 }
 
-function cached(trackId: string, partial = false): CacheEntry {
+const SERVER = "https://a.example.com";
+const OTHER_SERVER = "https://b.example.com";
+
+function cached(trackId: string, partial = false, server = SERVER): CacheEntry {
   return {
     trackId,
+    server,
     fileName: `${trackId}.flac`,
     bytes: 1024,
     codec: "flac",
@@ -112,7 +116,14 @@ beforeEach(() => {
   cacheTrack.mockResolvedValue(cached("so-1"));
   cacheAlbum.mockResolvedValue(undefined);
   removeOffline.mockResolvedValue(undefined);
-  useOfflineStore.setState({ entries: [], progress: {}, cacheTrack, cacheAlbum, removeOffline });
+  useOfflineStore.setState({
+    entries: [],
+    progress: {},
+    server: SERVER,
+    cacheTrack,
+    cacheAlbum,
+    removeOffline,
+  });
 });
 
 // ── Track items ──────────────────────────────────────────────────────────
@@ -173,6 +184,11 @@ describe("offlineTrackMenuItems", () => {
     expect(action.danger).toBe(true);
     action.onSelect();
     expect(removeOffline).toHaveBeenCalledWith("so-1");
+  });
+
+  it("does not treat another server's copy of the same id as cached", () => {
+    useOfflineStore.setState({ entries: [cached("so-1", false, OTHER_SERVER)] });
+    expect(labels(offlineTrackMenuItems(serverTrack()))).toEqual(["Make available offline"]);
   });
 
   it("treats a partial entry as not cached, matching isOffline and the Rust skip check", () => {
@@ -324,6 +340,13 @@ describe("offlineAlbumMenuItems — assembling the album's track list", () => {
     action.onSelect();
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect((cacheAlbum.mock.calls[0] as unknown[][])[0]).toEqual(["so-2"]);
+  });
+
+  it("still queues a song whose id is cached only on another server", async () => {
+    useOfflineStore.setState({ entries: [cached("so-1", false, OTHER_SERVER)] });
+    getAlbum.mockResolvedValue({ album: { id: "al-1" }, songs: [song("so-1")] });
+    await selectAlbumItem();
+    expect((cacheAlbum.mock.calls[0] as unknown[][])[0]).toEqual(["so-1"]);
   });
 
   it("does not call cacheAlbum at all when every song is already cached", async () => {
