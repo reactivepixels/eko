@@ -39,7 +39,7 @@
 //! The desktop app stores its secrets under the service **`com.reactivepixels.eko`**
 //! with an account name passed straight through from the webview
 //! (`crates/eko-tauri/src/lib.rs`'s `secret_set` / `secret_get`). That namespace
-//! also holds `eko.offline.aes_key` and other app secrets, and a prior review in
+//! holds the app's own secrets, and a prior review in
 //! this project flagged the unvalidated account name as a confused-deputy risk:
 //! anything that can ask the command layer for a key can ask for *any* key in the
 //! namespace.

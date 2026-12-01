@@ -33,33 +33,46 @@ import type { Track } from "../types";
 import type { MenuItem } from "../player/ContextMenu";
 
 /**
- * Short codec label for the cache index (`"flac"`, `"mp3"`, …).
+ * Short format label for the cache: `"flac"`, `"mp3"`, and so on. The Rust cache uses it as
+ * the file extension and shows it in the offline list.
  *
  * This is the inverse of `mimeForSong` in `nativeSubsonic.ts`: a `Track` keeps only the
- * MIME type it derived, not the server's `suffix`. Purely descriptive — the Rust cache
- * stores it on the entry and shows it in the offline list; the on-disk filename is
- * `<trackId>.enc` and playback reads the container, so a wrong label cannot corrupt audio.
+ * MIME type it derived, not the server's `suffix`. The label is a hint, not the truth:
+ * playback reads the container, so a missing label cannot corrupt audio. When nothing says
+ * what the file is, the label is empty and the cache stores it with a neutral `.audio`
+ * extension rather than naming a format it cannot vouch for.
  */
 const CODEC_BY_MIME: Record<string, string> = {
   "audio/flac": "flac",
+  "audio/x-flac": "flac",
   "audio/mpeg": "mp3",
+  "audio/mp3": "mp3",
   "audio/mp4": "m4a",
+  "audio/x-m4a": "m4a",
+  "audio/m4a": "m4a",
   "audio/aac": "aac",
   "audio/ogg": "ogg",
   "audio/opus": "opus",
   "audio/wav": "wav",
+  "audio/x-wav": "wav",
+  "audio/wave": "wav",
+  "audio/aiff": "aiff",
+  "audio/x-aiff": "aiff",
+  "audio/x-ms-wma": "wma",
+  "audio/dsf": "dsf",
+  "audio/x-dsf": "dsf",
 };
 
-/** Codec label for a `Track`. Falls back to `"mp3"`, as `OfflineAction` did. */
+/** Format label for a `Track`, from its MIME type. Empty when the MIME type is unknown. */
 function codecForTrack(t: Track): string {
-  return CODEC_BY_MIME[(t.mime ?? "").toLowerCase()] ?? "mp3";
+  return CODEC_BY_MIME[(t.mime ?? "").toLowerCase()] ?? "";
 }
 
-/** Codec label for a `SubSong` — the server's own `suffix` when it sent one. */
+/** Format label for a `SubSong`: the server's own `suffix` when it sent one, else its content type. */
 function codecForSong(s: SubSong): string {
   const suffix = (s.suffix ?? "").toLowerCase();
   if (suffix) return suffix;
-  return CODEC_BY_MIME[(s.contentType ?? "").toLowerCase()] ?? "mp3";
+  return CODEC_BY_MIME[(s.contentType ?? "").toLowerCase()] ?? "";
 }
 
 // ── Track ─────────────────────────────────────────────────────────────────────
@@ -82,9 +95,9 @@ export function offlineTrackMenuItems(track: Track | undefined): MenuItem[] {
   const subsonicId = track?.subsonicId;
   if (!track || !subsonicId) return [];
 
-  const { entries, progress, cacheTrack, removeOffline } = useOfflineStore.getState();
+  const { entries, progress, cacheTrack, removeOffline, server } = useOfflineStore.getState();
 
-  if (isOffline(entries, subsonicId)) {
+  if (isOffline(entries, subsonicId, server)) {
     return [
       { separator: true },
       {
@@ -172,7 +185,7 @@ export function offlineAlbumMenuItems(albumId: string): MenuItem[] {
 async function cacheAlbum(albumId: string): Promise<void> {
   try {
     const { songs } = await getAlbum(albumId);
-    const { entries, progress, cacheAlbum: queue } = useOfflineStore.getState();
+    const { entries, progress, cacheAlbum: queue, server } = useOfflineStore.getState();
 
     const trackIds: string[] = [];
     const downloadUrls: NonNullable<SubSong["downloadUrl"]>[] = [];
@@ -181,7 +194,7 @@ async function cacheAlbum(albumId: string): Promise<void> {
       // No `download` URL → no original bytes. Skipped, never swapped for `streamSrcUrl`.
       if (!s.downloadUrl) continue;
       // Cached (predicate matches Rust's: present and not partial) or already in flight.
-      if (isOffline(entries, s.id)) continue;
+      if (isOffline(entries, s.id, server)) continue;
       if (progress[s.id]?.status === "downloading") continue;
       trackIds.push(s.id);
       downloadUrls.push(s.downloadUrl);

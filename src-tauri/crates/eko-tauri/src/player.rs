@@ -31,7 +31,7 @@ impl SourceResolver for AppResolver {
             ItemMedia::File { path } => Some(Source::File(path.clone())),
             ItemMedia::Remote { id, server } => {
                 let cache = self.app.try_state::<eko_core::offline::OfflineCache>();
-                remote_source(cache.as_deref(), id, || {
+                remote_source(cache.as_deref(), server, id, || {
                     let client = self.app.state::<SubsonicClient>().current()?;
                     stream_source(client.config(), id, server)
                 })
@@ -46,12 +46,14 @@ impl SourceResolver for AppResolver {
 /// and the track streams instead.
 fn remote_source(
     cache: Option<&eko_core::offline::OfflineCache>,
+    server: &str,
     id: &str,
     stream: impl FnOnce() -> Option<Source>,
 ) -> Option<Source> {
     // A cached track is a plain file, so it plays through the same local-file path as
-    // any other file.
-    if let Some(path) = cache.and_then(|c| c.play_path(id)) {
+    // any other file. The cache is keyed by the server the item came from (the same key
+    // `stream_source` checks), so another server's song with the same id is not played.
+    if let Some(path) = cache.and_then(|c| c.play_path(server, id)) {
         return Some(Source::File(path.to_string_lossy().into_owned()));
     }
     stream()
@@ -245,6 +247,7 @@ mod tests {
         cache
             .insert(eko_core::offline::CacheEntry {
                 track_id: "tr-1".into(),
+                server: eko_net::urls::server_key(&cfg()),
                 file_name: "tr-1.flac".into(),
                 bytes: 10,
                 codec: "flac".into(),
@@ -255,10 +258,12 @@ mod tests {
             })
             .unwrap();
         // The index says it is cached, but no file was ever written.
-        assert!(cache.get("tr-1").is_some());
+        assert!(cache
+            .get(&eko_net::urls::server_key(&cfg()), "tr-1")
+            .is_some());
 
         let server = eko_net::urls::server_key(&cfg());
-        let source = remote_source(Some(&cache), "tr-1", || {
+        let source = remote_source(Some(&cache), &server, "tr-1", || {
             stream_source(&cfg(), "tr-1", &server)
         });
 
@@ -267,7 +272,7 @@ mod tests {
             "a missing cached file must stream"
         );
         assert!(
-            cache.get("tr-1").is_none(),
+            cache.get(&server, "tr-1").is_none(),
             "the dead entry must be evicted"
         );
     }
@@ -294,6 +299,7 @@ mod tests {
         cache
             .insert(eko_core::offline::CacheEntry {
                 track_id: "tr-2".into(),
+                server: eko_net::urls::server_key(&cfg()),
                 file_name: "tr-2.wav".into(),
                 bytes: wav.len() as u64,
                 codec: "wav".into(),
@@ -304,11 +310,50 @@ mod tests {
             })
             .unwrap();
 
-        let source = remote_source(Some(&cache), "tr-2", || panic!("must not stream"));
+        let server = eko_net::urls::server_key(&cfg());
+        let source = remote_source(Some(&cache), &server, "tr-2", || panic!("must not stream"));
 
         let Some(Source::File(path)) = source else {
             panic!("a good cached file must play as a plain file");
         };
         assert!(path.ends_with("tr-2.wav"));
+    }
+
+    /// The cache holds a copy of `tr-2` for one server. The same id on another server must
+    /// stream (here: be refused by the stream guard), not play that copy.
+    #[test]
+    fn another_servers_cached_copy_is_not_played() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = eko_core::offline::OfflineCache::init(dir.path().to_path_buf());
+        let ours = eko_net::urls::server_key(&cfg());
+        std::fs::write(dir.path().join("offline").join("x.wav"), b"not even audio").unwrap();
+        cache
+            .insert(eko_core::offline::CacheEntry {
+                track_id: "tr-2".into(),
+                server: ours,
+                file_name: "x.wav".into(),
+                bytes: 3,
+                codec: "wav".into(),
+                cached_at: 1,
+                last_played_at: 0,
+                partial: false,
+                transcoded: false,
+            })
+            .unwrap();
+
+        let mut asked_the_stream = false;
+        let source = remote_source(Some(&cache), "https://other.example.com", "tr-2", || {
+            asked_the_stream = true;
+            None
+        });
+
+        assert!(source.is_none());
+        assert!(
+            asked_the_stream,
+            "a different server must not hit the cache"
+        );
+        assert!(cache
+            .get(&eko_net::urls::server_key(&cfg()), "tr-2")
+            .is_some());
     }
 }

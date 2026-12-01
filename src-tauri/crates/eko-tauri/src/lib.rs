@@ -41,16 +41,24 @@ fn set_stream_origin(origin: Option<String>, state: tauri::State<StreamOrigin>) 
 #[derive(Default)]
 struct MenuItems(Mutex<std::collections::HashMap<String, CheckMenuItem<tauri::Wry>>>);
 
+/// Decide the checkmark for a Skins-menu item. `None` means the id is not part of the
+/// skin/accent/theme group and must be left alone (the Visualizer items share the map).
+fn skins_menu_checked(id: &str, skin: &str, accent: &str, theme: &str) -> Option<bool> {
+    match id.split_once(':') {
+        Some(("skin", v)) => Some(v == skin),
+        Some(("accent", v)) => Some(v == accent),
+        Some(("theme", "dark")) => Some(theme == "dark"),
+        _ => None,
+    }
+}
+
 /// Sync the native "Skins" menu checkmarks to the frontend's current skin / accent / theme.
 #[tauri::command]
 fn sync_menu(skin: String, accent: String, theme: String, items: tauri::State<MenuItems>) {
     let map = items.0.lock().unwrap();
     for (id, item) in map.iter() {
-        let checked = match id.split_once(':') {
-            Some(("skin", v)) => v == skin,
-            Some(("accent", v)) => v == accent,
-            Some(("theme", "dark")) => theme == "dark",
-            _ => false,
+        let Some(checked) = skins_menu_checked(id, &skin, &accent, &theme) else {
+            continue;
         };
         let _ = item.set_checked(checked);
     }
@@ -368,13 +376,33 @@ fn write_file_secrets(app: &tauri::AppHandle, map: &std::collections::HashMap<St
     let Ok(raw) = serde_json::to_string(map) else {
         return;
     };
-    if std::fs::write(&path, raw).is_ok() {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
-        }
+    let _ = write_private_file(&path, raw.as_bytes());
+}
+
+/// Write `bytes` to `path`, creating it readable by the owner only from the first byte
+/// (no window where a fresh file has the default umask). A file that already exists keeps
+/// its content replaced and is tightened to 0600 as well.
+fn write_private_file(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let existed = path.exists();
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
     }
+    let mut file = options.open(path)?;
+    // `mode` only applies when the file is created. One that was already there keeps its old
+    // permissions, so tighten those.
+    #[cfg(unix)]
+    if existed {
+        use std::os::unix::fs::PermissionsExt;
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    }
+    #[cfg(not(unix))]
+    let _ = existed;
+    file.write_all(bytes)
 }
 
 /// Store `value` for `key` — in the Keychain (when usable) and always in the file
@@ -484,6 +512,15 @@ pub fn run() {
                     || id.starts_with("theme:")
                     || id.starts_with("visualizer:")
                 {
+                    // Skin and accent are radio groups, but a native check item toggles
+                    // itself on click, so clicking the active one would leave the group
+                    // with nothing checked. Put the checkmark back; the frontend's sync
+                    // then clears the others.
+                    if id.starts_with("skin:") || id.starts_with("accent:") {
+                        if let Some(item) = app.state::<MenuItems>().0.lock().unwrap().get(&id) {
+                            let _ = item.set_checked(true);
+                        }
+                    }
                     let _ = app.emit("menu-action", id);
                 }
             });
@@ -604,4 +641,83 @@ pub fn run() {
                 eko_core::coreaudio::restore_all();
             }
         });
+}
+
+#[cfg(test)]
+mod menu_tests {
+    use super::skins_menu_checked;
+
+    #[test]
+    fn skins_sync_leaves_visualizer_items_alone() {
+        for id in [
+            "visualizer:on",
+            "visualizer:galaxy",
+            "visualizer:cymatics",
+            "visualizer:murmuration",
+        ] {
+            assert_eq!(
+                skins_menu_checked(id, "studio", "cyan", "dark"),
+                None,
+                "{id}"
+            );
+        }
+    }
+
+    #[test]
+    fn skins_sync_checks_the_matching_items() {
+        assert_eq!(
+            skins_menu_checked("skin:studio", "studio", "cyan", "dark"),
+            Some(true)
+        );
+        assert_eq!(
+            skins_menu_checked("skin:aether", "studio", "cyan", "dark"),
+            Some(false)
+        );
+        assert_eq!(
+            skins_menu_checked("accent:cyan", "studio", "cyan", "light"),
+            Some(true)
+        );
+        assert_eq!(
+            skins_menu_checked("accent:blue", "studio", "cyan", "light"),
+            Some(false)
+        );
+        assert_eq!(
+            skins_menu_checked("theme:dark", "studio", "cyan", "dark"),
+            Some(true)
+        );
+        assert_eq!(
+            skins_menu_checked("theme:dark", "studio", "cyan", "light"),
+            Some(false)
+        );
+    }
+}
+
+#[cfg(all(test, unix))]
+mod secrets_file_tests {
+    use super::write_private_file;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn a_new_secrets_file_is_owner_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("secrets.json");
+        // The mode must come from the create call itself: nothing chmods a new file later,
+        // and the usual umask (022) would otherwise leave it 0644.
+        write_private_file(&path, b"{}").unwrap();
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        assert_eq!(std::fs::read(&path).unwrap(), b"{}");
+    }
+
+    #[test]
+    fn an_existing_loose_file_is_tightened_and_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("secrets.json");
+        std::fs::write(&path, b"old old old").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        write_private_file(&path, b"{}").unwrap();
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        assert_eq!(std::fs::read(&path).unwrap(), b"{}");
+    }
 }

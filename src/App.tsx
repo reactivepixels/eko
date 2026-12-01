@@ -9,7 +9,7 @@ import { useSubsonic } from "./subsonic/useSubsonic";
 import { useLocal } from "./local/useLocal";
 import { useUiStore } from "./store/useUiStore";
 import { usePlayerStore, pauseMainPoll, resumeMainPoll } from "./store/usePlayerStore";
-import { useOfflineStore } from "./offline/useOfflineStore";
+import { useOfflineStore, followServer } from "./offline/useOfflineStore";
 import { useUpdaterStore } from "./store/useUpdaterStore";
 import { restoreState, saveState, startAutosave } from "./store/persist";
 import { AUDIO_EXTENSIONS } from "./audio/loader";
@@ -32,8 +32,10 @@ function App() {
     void useUpdaterStore.getState().checkSilent();
 
     // Offline cache: load the entry list and subscribe to download-progress events.
-    void useOfflineStore.getState().load();
+    // `followServer` loads the list for the connected server now and again whenever the
+    // connected server changes, including once `autoConnect` below lands.
     void useOfflineStore.getState().listenForProgress();
+    const stopOfflineFollow = followServer(useSubsonic);
 
     void useSubsonic.getState().autoConnect();
     void useLocal.getState().autoRestore();
@@ -68,6 +70,7 @@ function App() {
 
     return () => {
       stopAutosave();
+      stopOfflineFollow();
       void unlistenP.then((f) => f());
       void unlistenClose.then((f) => f());
     };

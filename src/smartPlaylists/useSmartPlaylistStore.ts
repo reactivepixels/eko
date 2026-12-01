@@ -13,7 +13,6 @@ import {
   getAlbumList2,
   getAlbum,
   getSimilarSongs2,
-  getArtistInfo2,
   mimeForSong,
   type SubSong,
 } from "../subsonic/nativeSubsonic";
@@ -222,59 +221,6 @@ export async function buildInstantMix(
   return shuffled.slice(0, targetCount).map(subSongToTrack);
 }
 
-/**
- * Build an Instant Mix from an artist (by artist id).
- * Strategy:
- *   1. getArtistInfo2(artistId) → similar artists.
- *   2. getRandomSongs scoped to genre (if seed album has one) or plain random.
- *   3. Deduplicate + shuffle.
- */
-export async function buildArtistMix(
-  artistId: string,
-  genre?: string,
-  targetCount = 50,
-): Promise<Track[]> {
-  const info = await getArtistInfo2(artistId);
-  const similarArtists = info.similarArtist ?? [];
-
-  // Fetch albums for up to 5 similar artists.
-  const pool: SubSong[] = [];
-  const seen = new Set<string>();
-
-  const toFetch = similarArtists.slice(0, 5);
-  for (const a of toFetch) {
-    try {
-      const albums = await getAlbumList2("alphabeticalByArtist", 10, 0, {});
-      const artistAlbums = albums.filter((al) => al.artistId === a.id);
-      for (const al of artistAlbums.slice(0, 3)) {
-        const { songs } = await getAlbum(al.id);
-        for (const s of songs) {
-          if (!seen.has(s.id)) {
-            seen.add(s.id);
-            pool.push(s);
-          }
-        }
-      }
-    } catch {
-      // skip artists that 404
-    }
-  }
-
-  // Supplement with genre-random if needed.
-  if (pool.length < Math.max(10, targetCount / 2)) {
-    const extra = await getRandomSongs(targetCount * 2, genre || undefined);
-    for (const s of extra) {
-      if (!seen.has(s.id)) {
-        seen.add(s.id);
-        pool.push(s);
-      }
-    }
-  }
-
-  const shuffled = sortSongs(pool as unknown as ExtendedSong[], "random") as unknown as SubSong[];
-  return shuffled.slice(0, targetCount).map(subSongToTrack);
-}
-
 // ---- Store ------------------------------------------------------------------
 
 interface SmartPlaylistState {
@@ -314,8 +260,6 @@ interface SmartPlaylistState {
   previewCount: (def: SmartPlaylistDef) => Promise<number>;
   /** Instant Mix from a track. */
   instantMixFromTrack: (trackId: string, genre?: string) => Promise<void>;
-  /** Instant Mix from an artist id. */
-  instantMixFromArtist: (artistId: string, genre?: string) => Promise<void>;
 }
 
 export const useSmartPlaylistStore = create<SmartPlaylistState>((set, get) => ({
@@ -414,20 +358,6 @@ export const useSmartPlaylistStore = create<SmartPlaylistState>((set, get) => ({
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       console.error("instantMixFromTrack error:", msg);
-      set({ mixError: msg });
-    } finally {
-      set({ mixLoading: false });
-    }
-  },
-
-  instantMixFromArtist: async (artistId, genre) => {
-    set({ mixLoading: true, mixError: null });
-    try {
-      const tracks = await buildArtistMix(artistId, genre);
-      usePlayerStore.getState().setQueue(tracks, true);
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      console.error("instantMixFromArtist error:", msg);
       set({ mixError: msg });
     } finally {
       set({ mixLoading: false });
