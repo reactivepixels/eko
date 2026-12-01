@@ -392,15 +392,6 @@ impl OfflineCache {
         flush_index_locked(&inner)
     }
 
-    /// Evict least recently used entries until at least `need_bytes` fit under the cap.
-    /// Returns the number of bytes freed.
-    pub fn evict_lru(&self, need_bytes: u64) -> u64 {
-        let mut inner = self.inner.lock().unwrap();
-        let freed = evict_locked(&mut inner, need_bytes, None);
-        let _ = flush_index_locked(&inner);
-        freed
-    }
-
     /// Insert or replace an index entry (used after a successful download).
     pub fn insert(&self, entry: CacheEntry) -> Result<(), String> {
         let mut inner = self.inner.lock().unwrap();
@@ -415,12 +406,6 @@ impl OfflineCache {
             inner.index.entries.push(entry);
         }
         flush_index_locked(&inner)
-    }
-
-    /// Mark a pending entry as partial (download not yet complete).
-    pub fn mark_partial(&self, server: &str, track_id: &str, file_name: &str, codec: &str) {
-        let mut inner = self.inner.lock().unwrap();
-        mark_partial_locked(&mut inner, server, track_id, file_name, codec);
     }
 
     /// Clone the inner Arc for use in a background thread.
@@ -1650,10 +1635,12 @@ mod tests {
             g.index.entries[0].cached_at = 100;
             g.index.entries[1].cached_at = 200;
         }
-        // Room for two files, and the 50 MiB pre-download reserve must not apply to the cap
-        // check after the fact.
-        cache.set_cap(size * 2).unwrap();
-        let base = serve(vec![(wav.len(), wav.clone())]);
+        // The pre-download pass reserves half the cap (2 files), which still fits next to
+        // the two cached ones, so it evicts nothing. Only the real size of the download,
+        // 3 files, crosses the cap. Only the pass after the download can free the space.
+        cache.set_cap(size * 4).unwrap();
+        let big = vec![3u8; (size * 3) as usize];
+        let base = serve(vec![(big.len(), big.clone())]);
         let url = format!("{base}/dl");
         let (_, progress) = collect();
 
@@ -1671,7 +1658,7 @@ mod tests {
             !ids.contains(&"old".to_string()),
             "the oldest goes: {ids:?}"
         );
-        assert!(cache.stats().used_bytes <= size * 2);
+        assert!(cache.stats().used_bytes <= size * 4);
         assert!(!cache
             .cache_dir()
             .join(cache_file_name(SERVER, "old", "wav"))
@@ -1793,5 +1780,45 @@ mod tests {
         let events = seen.lock().unwrap();
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].status, "error");
+    }
+
+    /// A URL on the configured server that redirects somewhere else must not be followed:
+    /// the origin check on the first URL would mean nothing if a 302 could leave it.
+    #[test]
+    fn a_redirect_off_the_configured_origin_is_not_followed() {
+        use std::io::{Read, Write};
+        // The redirect target answers like a real file server, so a followed redirect would
+        // succeed and the test would fail quickly instead of hanging.
+        let elsewhere_url = serve(vec![(5, b"stole".to_vec())]) + "/steal";
+
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", server.local_addr().unwrap());
+        std::thread::spawn(move || {
+            if let Ok((mut conn, _)) = server.accept() {
+                let mut buf = [0u8; 2048];
+                let _ = conn.read(&mut buf);
+                let head = format!(
+                    "HTTP/1.1 302 Found\r\nLocation: {elsewhere_url}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+                let _ = conn.write_all(head.as_bytes());
+            }
+        });
+
+        let dir = tempfile::tempdir().unwrap();
+        let cache = OfflineCache::init(dir.path().to_path_buf());
+        let (_, progress) = collect();
+        let result = cache.cache_track(
+            &base,
+            "so-1".into(),
+            format!("{base}/dl"),
+            "wav".into(),
+            &*progress,
+        );
+
+        assert!(
+            result.is_err(),
+            "a cross-origin redirect must fail the download"
+        );
+        assert!(cache.list().is_empty());
     }
 }

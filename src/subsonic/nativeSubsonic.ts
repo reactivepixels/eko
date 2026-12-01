@@ -284,11 +284,6 @@ export function getSimilarSongs2(id: string, count = 50): Promise<SubSong[]> {
   return lift(invoke<SubSong[]>("subsonic_get_similar_songs2", { id, count }));
 }
 
-/** Biography + list of similar artists. */
-export function getArtistInfo2(id: string): Promise<SubArtistInfo> {
-  return lift(invoke<SubArtistInfo>("subsonic_get_artist_info2", { id }));
-}
-
 /** Starred songs/albums from the server. */
 export function getStarred2(): Promise<SubStarred> {
   return lift(invoke<SubStarred>("subsonic_get_starred2"));
