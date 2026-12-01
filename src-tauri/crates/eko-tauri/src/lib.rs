@@ -41,16 +41,24 @@ fn set_stream_origin(origin: Option<String>, state: tauri::State<StreamOrigin>) 
 #[derive(Default)]
 struct MenuItems(Mutex<std::collections::HashMap<String, CheckMenuItem<tauri::Wry>>>);
 
+/// Decide the checkmark for a Skins-menu item. `None` means the id is not part of the
+/// skin/accent/theme group and must be left alone (the Visualizer items share the map).
+fn skins_menu_checked(id: &str, skin: &str, accent: &str, theme: &str) -> Option<bool> {
+    match id.split_once(':') {
+        Some(("skin", v)) => Some(v == skin),
+        Some(("accent", v)) => Some(v == accent),
+        Some(("theme", "dark")) => Some(theme == "dark"),
+        _ => None,
+    }
+}
+
 /// Sync the native "Skins" menu checkmarks to the frontend's current skin / accent / theme.
 #[tauri::command]
 fn sync_menu(skin: String, accent: String, theme: String, items: tauri::State<MenuItems>) {
     let map = items.0.lock().unwrap();
     for (id, item) in map.iter() {
-        let checked = match id.split_once(':') {
-            Some(("skin", v)) => v == skin,
-            Some(("accent", v)) => v == accent,
-            Some(("theme", "dark")) => theme == "dark",
-            _ => false,
+        let Some(checked) = skins_menu_checked(id, &skin, &accent, &theme) else {
+            continue;
         };
         let _ = item.set_checked(checked);
     }
@@ -484,6 +492,15 @@ pub fn run() {
                     || id.starts_with("theme:")
                     || id.starts_with("visualizer:")
                 {
+                    // Skin and accent are radio groups, but a native check item toggles
+                    // itself on click, so clicking the active one would leave the group
+                    // with nothing checked. Put the checkmark back; the frontend's sync
+                    // then clears the others.
+                    if id.starts_with("skin:") || id.starts_with("accent:") {
+                        if let Some(item) = app.state::<MenuItems>().0.lock().unwrap().get(&id) {
+                            let _ = item.set_checked(true);
+                        }
+                    }
                     let _ = app.emit("menu-action", id);
                 }
             });
@@ -604,4 +621,53 @@ pub fn run() {
                 eko_core::coreaudio::restore_all();
             }
         });
+}
+
+#[cfg(test)]
+mod menu_tests {
+    use super::skins_menu_checked;
+
+    #[test]
+    fn skins_sync_leaves_visualizer_items_alone() {
+        for id in [
+            "visualizer:on",
+            "visualizer:galaxy",
+            "visualizer:cymatics",
+            "visualizer:murmuration",
+        ] {
+            assert_eq!(
+                skins_menu_checked(id, "studio", "cyan", "dark"),
+                None,
+                "{id}"
+            );
+        }
+    }
+
+    #[test]
+    fn skins_sync_checks_the_matching_items() {
+        assert_eq!(
+            skins_menu_checked("skin:studio", "studio", "cyan", "dark"),
+            Some(true)
+        );
+        assert_eq!(
+            skins_menu_checked("skin:aether", "studio", "cyan", "dark"),
+            Some(false)
+        );
+        assert_eq!(
+            skins_menu_checked("accent:cyan", "studio", "cyan", "light"),
+            Some(true)
+        );
+        assert_eq!(
+            skins_menu_checked("accent:blue", "studio", "cyan", "light"),
+            Some(false)
+        );
+        assert_eq!(
+            skins_menu_checked("theme:dark", "studio", "cyan", "dark"),
+            Some(true)
+        );
+        assert_eq!(
+            skins_menu_checked("theme:dark", "studio", "cyan", "light"),
+            Some(false)
+        );
+    }
 }
