@@ -99,7 +99,7 @@ MIT licensed. No tiers, no sign-up, no tracking. Every feature ships to everyone
 </td>
 <td valign="top">
 
-- Skins: Porcelain, Graphite, Studio, Aether
+- Three skins, each light and dark
 - Pick your own accent colour
 - GPU visualizers: Galaxy, Cymatics, Murmuration
 - Mini player, always on top
