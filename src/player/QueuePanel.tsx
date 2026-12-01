@@ -3,7 +3,7 @@ import { LocalCover } from "./LocalCover";
 import { useContextMenu } from "./ContextMenu";
 import { useQueue } from "../hooks/useQueue";
 
-/** Porcelain "Up Next" panel — pure presentation over `useQueue()`. Owns only the drag-state. */
+/** Porcelain "Up Next" panel: pure presentation over `useQueue()`. Owns only the drag-state. */
 export function QueuePanel() {
   const q = useQueue();
   const { open: openMenu, menu } = useContextMenu();
@@ -73,7 +73,7 @@ export function QueuePanel() {
                   className={`qrow${i === q.currentIndex ? " playing" : ""}${over === i ? " drop-over" : ""}${drag === i ? " dragging" : ""}`}
                   role="listitem"
                   tabIndex={0}
-                  aria-label={`${t.title ?? "Unknown"} by ${t.artist ?? "Unknown"}${i === q.currentIndex ? " — now playing" : ""}`}
+                  aria-label={`${t.title ?? "Unknown"} by ${t.artist ?? "Unknown"}${i === q.currentIndex ? ", now playing" : ""}`}
                   draggable
                   onDragStart={() => setDrag(i)}
                   onDragOver={(e) => {

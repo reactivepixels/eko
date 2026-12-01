@@ -9,7 +9,6 @@ describe("variant registry", () => {
       id: "testVol",
       slot: "volume",
       label: "Test · Vol",
-      tier: "free",
       Component: Noop,
     });
     expect(getVariant("testVol")?.label).toBe("Test · Vol");
@@ -23,9 +22,9 @@ describe("variant registry", () => {
   });
 
   it("throws on a duplicate id (a rename/wiring mistake fails loudly)", () => {
-    registerVariant({ id: "dupe", slot: "eq", label: "A", tier: "free", Component: Noop });
+    registerVariant({ id: "dupe", slot: "eq", label: "A", Component: Noop });
     expect(() =>
-      registerVariant({ id: "dupe", slot: "eq", label: "B", tier: "free", Component: Noop }),
+      registerVariant({ id: "dupe", slot: "eq", label: "B", Component: Noop }),
     ).toThrow();
   });
 });

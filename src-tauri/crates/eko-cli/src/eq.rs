@@ -38,13 +38,14 @@
 //!
 //! ## Parametric EQ is not here
 //!
-//! `eko-cli` is FREE. [`GraphicEq::seal_state`] reports
-//! [`SealEqMode::Graphic`] and leaves `param_enabled`, `param_preamp` and
-//! `param_bands` at their defaults, because this client has no parametric EQ to
-//! describe. That is the truth, not a placeholder.
+//! [`GraphicEq::seal_state`] reports [`EqMode::Graphic`] and leaves
+//! `param_enabled`, `param_preamp` and `param_bands` at their defaults, because
+//! this client has no parametric EQ to describe. That is the truth, not a
+//! placeholder.
 
+use eko_core::engine::EqMode;
 use eko_core::eq_presets::{EqPreset, EQ_BANDS, EQ_BAND_COUNT, EQ_GAIN_MAX, EQ_GAIN_MIN, PRESETS};
-use eko_core::signal_path::{EqState, SealEqMode};
+use eko_core::signal_path::EqState;
 
 /// Adjustable columns: the pre-amp, then one per band.
 ///
@@ -213,14 +214,14 @@ impl GraphicEq {
 
     /// What `signal_path::derive` is told.
     ///
-    /// The parametric fields stay at their defaults: `eko-cli` is FREE and has
-    /// no parametric EQ, so there is nothing to describe. `mode` is stated
-    /// rather than defaulted so that a change to `SealEqMode`'s default cannot
-    /// silently re-route what this client claims.
+    /// The parametric fields stay at their defaults: `eko-cli` has no parametric
+    /// EQ, so there is nothing to describe. `mode` is stated rather than
+    /// defaulted so that a change to `EqMode`'s default cannot silently re-route
+    /// what this client claims.
     #[must_use]
     pub fn seal_state(&self) -> EqState {
         EqState {
-            mode: SealEqMode::Graphic,
+            mode: EqMode::Graphic,
             enabled: self.enabled,
             preamp: f64::from(self.preamp),
             gains: self.gains.iter().copied().map(f64::from).collect(),
@@ -404,7 +405,7 @@ mod tests {
         eq.set_enabled(true);
         eq.load_preset(1);
         let state = eq.seal_state();
-        assert_eq!(state.mode, SealEqMode::Graphic);
+        assert_eq!(state.mode, EqMode::Graphic);
         assert!(!state.param_enabled);
         assert_eq!(state.param_preamp, 0.0);
         assert!(state.param_bands.is_empty());

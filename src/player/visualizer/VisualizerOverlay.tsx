@@ -1,17 +1,12 @@
 /**
- * VisualizerOverlay (free) — full-window fixed GPU visualizer overlay, Galaxy only.
+ * VisualizerOverlay: full-window fixed GPU visualizer overlay (Galaxy, Cymatics, Murmuration).
  *
- * Shown when useVisualizerStore().open is true. Manages the WebGL2 canvas
+ * Shown when useVisualizerStore().open is true.  Manages the WebGL2 canvas
  * lifecycle, runs the rAF loop, drives AudioFeatureTracker from useSpectrum(),
  * handles resize via ResizeObserver, and tears down on close/unmount.
  * Esc closes. Minimal UI: one fading close button.
  *
  * Theme and accent are read from useUiStore each frame so they are always live.
- *
- * Opened from the native "Visualizer ▸ On" menu item (FREE in every build) — this component
- * owns that bridge for the free tier. No license check here: PlayerApp renders this OR the Pro
- * overlay, never both, so reaching this code already means "not licensed Pro". The free registry
- * contains only Galaxy, so there is no preset to pick.
  */
 
 import React, { useEffect, useRef, useCallback } from "react";
@@ -26,10 +21,11 @@ import type { Visualizer } from "./types";
 import styles from "./overlay.module.css";
 
 // Map from Accent id to linear [r,g,b] (0..1). Derived from the swatch hex values.
-// Built lazily on first use (not at module init): useUiStore forms an import cycle
-// with some callers, so reading ACCENTS at the top level can hit the temporal dead
-// zone depending on module evaluation order. Deferring to first render guarantees
-// ACCENTS is initialised by the time we read it.
+// Built lazily on first use (not at module init): useUiStore forms an import
+// cycle with some callers, so reading ACCENTS at the top level here can hit the temporal
+// dead zone ("Cannot access 'ACCENTS' before initialization") depending on module
+// evaluation order, which white-screens the whole app. Deferring to first render
+// guarantees ACCENTS is initialised by the time we read it.
 let ACCENT_RGB: Record<string, [number, number, number]> | null = null;
 
 function toAccentRgb(accent: string): [number, number, number] {
@@ -58,11 +54,14 @@ export function VisualizerOverlay(): React.ReactElement | null {
   const spectrum = useSpectrum();
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  // Renderer ref: recreated when presetId changes
   const vizRef = useRef<Visualizer | null>(null);
   const trackerRef = useRef<AudioFeatureTracker | null>(null);
   const rafRef = useRef<number | null>(null);
+  // Initialised to 0; set to `now` on the first rAF tick before the delta is computed.
   const lastRef = useRef<number>(0);
 
+  // Keep live theme/accent in refs so the rAF callback always reads the latest.
   const themeRef = useRef(theme);
   const accentRef = useRef(accent);
   useEffect(() => {
@@ -72,30 +71,36 @@ export function VisualizerOverlay(): React.ReactElement | null {
     accentRef.current = accent;
   }, [accent]);
 
-  // ── Native "Visualizer" menu bridge ──────────────────────────────────────
-  // Runs regardless of `open` so the menu checkmark stays in sync even when closed.
+  // ── Native "Visualizer" menu bridge ───────────────────────────
+  // Runs regardless of `open` so the menu stays in sync even when the overlay
+  // is closed. Kept next to the state it mirrors.
   useEffect(() => {
+    // Push current state to the native menu on mount and whenever it changes.
     void invoke("sync_visualizer", { open, preset: presetId }).catch(() => {});
   }, [open, presetId]);
 
   useEffect(() => {
+    // Listen for native menu clicks and update the store.
     const unlisten = listen<string>("menu-action", (e) => {
       const id = e.payload;
       if (!id.startsWith("visualizer:")) return;
       if (id === "visualizer:on") {
         useVisualizerStore.getState().toggle();
-      } else if (id === "visualizer:galaxy") {
-        // Only preset in the free build; the free menu doesn't list presets, but a Pro-built
-        // binary running unlicensed can still emit this — treat it as "open Galaxy".
-        useVisualizerStore.getState().openWith("galaxy");
+      } else if (
+        id === "visualizer:galaxy" ||
+        id === "visualizer:cymatics" ||
+        id === "visualizer:murmuration"
+      ) {
+        const presetName = id.slice("visualizer:".length);
+        useVisualizerStore.getState().openWith(presetName);
       }
-      // Pro-only presets (cymatics/murmuration) are absent from the free menu and ignored here.
     });
     return () => {
       void unlisten.then((f) => f());
     };
   }, []); // stable — store actions are referentially stable
 
+  // Close on Esc
   const handleKey = useCallback(
     (e: KeyboardEvent) => {
       if (e.key === "Escape") close();
@@ -103,6 +108,7 @@ export function VisualizerOverlay(): React.ReactElement | null {
     [close],
   );
 
+  // Initialise GL + tracker + rAF, destroy on cleanup or presetId change.
   useEffect(() => {
     if (!open) return;
 
@@ -120,7 +126,6 @@ export function VisualizerOverlay(): React.ReactElement | null {
       return;
     }
 
-    // The free registry only has Galaxy, so any stale/unknown presetId falls back to it.
     const def = visualizers.find((v) => v.id === presetId) ?? visualizers[0];
     if (!def) return;
 
@@ -133,6 +138,7 @@ export function VisualizerOverlay(): React.ReactElement | null {
     });
     vizRef.current = viz;
 
+    // Initial resize
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = canvas.clientWidth;
     const h = canvas.clientHeight;
@@ -140,6 +146,7 @@ export function VisualizerOverlay(): React.ReactElement | null {
     canvas.height = Math.round(h * dpr);
     viz.resize(w, h, dpr);
 
+    // ResizeObserver
     const ro = new ResizeObserver((entries) => {
       const entry = entries[0];
       if (!entry) return;
@@ -151,6 +158,7 @@ export function VisualizerOverlay(): React.ReactElement | null {
     });
     ro.observe(canvas);
 
+    // rAF loop: lastRef starts at 0; cap the first-frame delta so it is treated as ~16ms.
     function loop(now: number) {
       const dtMs = lastRef.current === 0 ? 16 : Math.min(now - lastRef.current, 50);
       lastRef.current = now;
@@ -162,6 +170,7 @@ export function VisualizerOverlay(): React.ReactElement | null {
     }
     rafRef.current = requestAnimationFrame(loop);
 
+    // Keyboard
     window.addEventListener("keydown", handleKey);
 
     return () => {

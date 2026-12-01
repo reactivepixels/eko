@@ -18,7 +18,7 @@ export default tseslint.config(
     rules: {
       ...reactHooks.configs.recommended.rules,
       // Allow intentionally-unused params/vars when prefixed with `_` (e.g. no-op stub
-      // signatures in src/pro-stub that must match the @pro interface).
+      // signatures that must match an interface).
       "@typescript-eslint/no-unused-vars": [
         "error",
         { argsIgnorePattern: "^_", varsIgnorePattern: "^_", caughtErrorsIgnorePattern: "^_" },

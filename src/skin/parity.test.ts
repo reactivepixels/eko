@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
 import { DEFAULT_SLOT_VARIANT, presetSlots, GENERIC_SHELL_PRESETS } from "./presets";
-import { isProSkin, SKINS as REGISTERED_SKINS } from "../store/useUiStore";
 import type { Role } from "./vocabulary";
 
 /**
@@ -8,15 +7,15 @@ import type { Role } from "./vocabulary";
  *
  * The rule: "a skin changes material only — never the feature set." Every theme runs on ONE shared
  * shell that renders the full control inventory as slots, and every preset must fill EVERY inventory
- * slot EXPLICITLY (not by silently falling back to the Porcelain free default — that would make a
+ * slot EXPLICITLY (not by silently falling back to the Porcelain default, that would make a
  * theme inherit Porcelain's control for a slot it forgot to wire). This is pure data over presets.ts
  * so it needs no registry/store/DOM; adding a theme to GENERIC_SHELL_PRESETS auto-enrolls it here.
  *
- * Registry integrity (each id resolves to a registered variant of the right slot/tier) is enforced
+ * Registry integrity (each id resolves to a registered variant of the right slot) is enforced
  * at load by the Slot resolver + the duplicate-id throw + typecheck on the registration arrays.
  */
 
-// The control-slot inventory = the free baseline's slots. Every theme must fill all of them.
+// The control-slot inventory = the baseline (Porcelain) slots. Every theme must fill all of them.
 const INVENTORY = Object.keys(DEFAULT_SLOT_VARIANT) as Role[];
 
 // All themes on the shared shell. New themes join here → automatically parity-checked.
@@ -51,26 +50,5 @@ describe("theme feature parity", () => {
       );
     }
     expect(DEFAULT_SLOT_VARIANT.meter).toBe("meter");
-  });
-});
-
-/**
- * Skin Pro-gating. Moved here verbatim from `src/signalPath.test.ts`, whose
- * `isBitPerfect` half now lives in Rust (`crates/eko-core/src/signal_path.rs`) —
- * these cases were only ever co-located with it, never related to the seal.
- */
-describe("isProSkin", () => {
-  it("porcelain is the only free skin", () => {
-    expect(isProSkin("porcelain")).toBe(false);
-  });
-
-  it("alternate skins are Pro-gated", () => {
-    expect(isProSkin("studio")).toBe(true);
-    expect(isProSkin("aether")).toBe(true);
-  });
-
-  it("exactly one registered skin is free", () => {
-    const free = REGISTERED_SKINS.filter((s) => !isProSkin(s.id));
-    expect(free.map((s) => s.id)).toEqual(["porcelain"]);
   });
 });

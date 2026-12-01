@@ -1,7 +1,7 @@
 import { type ReactNode } from "react";
 import { useUiStore, type LibSection } from "../store/useUiStore";
 import { useMusicSource } from "../hooks/useMusicSource";
-import { useIsPro, OfflinePanel } from "@pro";
+import { OfflinePanel } from "../offline/OfflinePanel";
 import { UpdatePanel } from "./UpdatePanel";
 import { UPDATER_ENABLED } from "../store/useUpdaterStore";
 import { usePlayerStore } from "../store/usePlayerStore";
@@ -62,6 +62,7 @@ function Item({
   return (
     <div
       className={`nav-item${active ? " active" : ""}`}
+      data-nav={id}
       onClick={onClick}
       role="button"
       tabIndex={0}
@@ -79,7 +80,6 @@ function Item({
 export function Sidebar() {
   const { playerView, libSection, setPlayerView, setLibSection } = useUiStore();
   const src = useMusicSource();
-  const isPro = useIsPro();
   const { source, serverConfigured, localRoot, serverList, switchServer, openManageServers } = src;
   const scrobbleEnabled = usePlayerStore((s) => s.scrobbleEnabled);
   const setScrobbleEnabled = usePlayerStore((s) => s.setScrobbleEnabled);
@@ -102,7 +102,7 @@ export function Sidebar() {
   // playing the engine reports the device it actually opened (`info.device`) and its
   // live rate; otherwise fall back to the user's selected device (null = system
   // default). The status line uses the honest signal-path seal (BIT-PERFECT / the
-  // active modifiers) — never a hardcoded spec. Independent of music source, since the
+  // active modifiers), never a hardcoded spec. Independent of music source, since the
   // output device is the same whether streaming from a server or playing local files.
   const out = {
     t: "OUTPUT",
@@ -126,11 +126,8 @@ export function Sidebar() {
           active={isLib("playlists")}
           onClick={() => go("playlists")}
         />
-        {/* Smart Playlists + Offline are PRO features — gate them strictly on `isPro` so
-            they never appear in the free build (where `useIsPro()` is hard-false via the
-            @pro stub). Do NOT gate on `source === "server"`: that leaked these Pro entries
-            to any free user connected to Navidrome. */}
-        {isPro && (
+        {/* Smart Playlists + Offline need a server. */}
+        {source === "server" && (
           <Item
             id="smart-playlists"
             label="Smart Playlists"
@@ -138,7 +135,7 @@ export function Sidebar() {
             onClick={() => go("smart-playlists")}
           />
         )}
-        {isPro && (
+        {source === "server" && (
           <Item
             id="offline"
             label="Offline"
@@ -194,7 +191,7 @@ export function Sidebar() {
         <div className="n">{out.n}</div>
         <div className="s">{out.s}</div>
       </div>
-      {/* Server switcher — only shown in server mode when there is more than one server */}
+      {/* Server switcher: only shown in server mode when there is more than one server */}
       {source === "server" && serverList.servers.length > 0 && (
         <div className="dac-card">
           <div className="t">SERVER</div>
@@ -243,28 +240,29 @@ export function Sidebar() {
           </div>
         </div>
       )}
-      {/* Scrobble toggle — only meaningful when connected to a Navidrome server */}
+      {/* Scrobble toggle: only meaningful when connected to a Navidrome server */}
       {source === "server" && serverConfigured && (
         <div className="dac-card">
           <div
-            className="pro-feature-row"
+            className="feature-row"
             style={{ padding: 0, borderTop: "none" }}
-            title="Records each track you play to your server's listening history — and to Last.fm / ListenBrainz if you've connected them in Navidrome."
+            title="Records each track you play to your server's listening history, and to Last.fm / ListenBrainz if you've connected them in Navidrome."
           >
-            <div className="pro-feature-row__label">Scrobble plays</div>
+            <div className="feature-row__label">Scrobble plays</div>
             <button
-              className={`pro-toggle${scrobbleEnabled ? " pro-toggle--on" : ""}`}
+              className={`toggle-switch${scrobbleEnabled ? " toggle-switch--on" : ""}`}
               onClick={() => setScrobbleEnabled(!scrobbleEnabled)}
               aria-pressed={scrobbleEnabled}
               aria-label={scrobbleEnabled ? "Disable scrobbling" : "Enable scrobbling"}
               title={scrobbleEnabled ? "Scrobbling on" : "Scrobbling off"}
             >
-              <span className="pro-toggle__thumb" />
+              <span className="toggle-switch__thumb" />
             </button>
           </div>
         </div>
       )}
-      <OfflinePanel />
+      {/* The offline cache only applies to a server library. */}
+      {source === "server" && <OfflinePanel />}
       {UPDATER_ENABLED && <UpdatePanel />}
     </aside>
   );

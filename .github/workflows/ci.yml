@@ -1,9 +1,31 @@
 name: CI
 
+# macOS runners bill at 10×, so keep as little as possible on macOS.
+#   • web job  → ubuntu (1×): the whole JS/TS gate, which needs no macOS.
+#   • rust job → macOS (10×): only the cargo checks, which DO (coreaudio/media are
+#     #[cfg(target_os = "macos")]). It uses a stub dist/ so it never installs/builds Node.
+# Doc/marketing-only commits are skipped entirely (paths-ignore) so a README tweak
+# never spins up a 10× macOS runner.
+
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+      - "concepts/**"
+      - "dev-keys/**"
+      - "LICENSE"
+      - "NOTICE"
   pull_request:
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+      - "concepts/**"
+      - "dev-keys/**"
+      - "LICENSE"
+      - "NOTICE"
+  workflow_dispatch:
 
 # Cancel superseded runs on the same ref.
 concurrency:
@@ -11,53 +33,55 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
-    name: Lint · typecheck · test · build
-    runs-on: macos-latest
+  # ---- JS/TS gate (Linux, 1×) ----
+  web:
+    name: Web · typecheck · lint · test · build
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-
-      - name: Cache Rust
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
-
       - name: Install dependencies
         run: npm ci
-
-      # ---- frontend gate ----
       - name: Typecheck
         run: npm run typecheck
       - name: Lint
         run: npm run lint
+      - name: Test
+        run: npm test # vitest run — pure-logic unit tests
       - name: Format check
         run: npm run format:check
       - name: Build frontend
-        run: npm run build # also produces dist/ that the Rust build embeds
+        run: npm run build
 
-      # ---- Rust gate ----
-      # Note: `cargo fmt --check` is intentionally NOT run here. rustfmt ignores `#[cfg]`,
-      # so it follows the cfg-gated `mod pro` into `src/pro/`, whose source is intentionally
-      # absent from this public repo — making the check impossible. Rust formatting is
-      # enforced upstream in eko-pro (where `src/pro/` exists). clippy below respects
-      # `#[cfg]` and works fine.
+  # ---- Rust gate (macOS, 10×, unavoidable: CoreAudio/HAL is macOS-only) ----
+  rust:
+    name: Rust · fmt · clippy · test (macOS)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      # tauri-build only checks that frontendDist (../dist) EXISTS; a stub satisfies it so the
+      # macOS runner skips `npm ci` + `npm run build` entirely. The web job (Linux) already
+      # builds and validates the real bundle.
+      - name: Stub frontendDist
+        run: mkdir -p dist && printf '<!doctype html><title>ci</title>' > dist/index.html
+      - name: Rust format
+        run: cargo fmt --check
+        working-directory: src-tauri
       - name: Rust clippy
         run: cargo clippy --all-targets -- -D warnings
         working-directory: src-tauri
       - name: Rust tests
         run: cargo test
         working-directory: src-tauri
-
-  # Note: the docs/marketing site (`site/`) is plain static HTML — no build step, so no CI
-  # job. It deploys as-is to any static host.

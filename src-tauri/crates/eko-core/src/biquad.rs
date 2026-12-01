@@ -2,10 +2,9 @@
 //!
 //! Direct-form II transposed second-order IIR section. Coefficients follow the RBJ
 //! Audio EQ Cookbook notation (`b0/b1/b2` = feed-forward, `a1/a2` = feedback; `a0`
-//! is normalised out). Both the free 10-band graphic EQ (`engine.rs`) and the Pro
-//! parametric EQ (`pro/param_eq.rs`) build their coefficients here, so the two paths
-//! can never drift. This module is FREE — it has no `pro` dependency and ships to the
-//! public `eko` repo.
+//! is normalised out). Both the 10-band graphic EQ (`engine.rs`) and the parametric
+//! EQ (`param_eq.rs`) build their coefficients here, so the two paths can never
+//! drift.
 
 use std::f32::consts::PI;
 
@@ -19,10 +18,6 @@ pub struct Biquad {
     pub a2: f32,
 }
 
-// `peaking` + `process` serve the free graphic EQ; the shelf/pass/notch constructors
-// and `magnitude_db` are used only by the Pro parametric EQ. Allow dead_code so the
-// free build stays clippy-clean under `-D warnings`.
-#[allow(dead_code)]
 impl Biquad {
     /// Compute RBJ peaking EQ coefficients.
     pub fn peaking(freq: f32, q: f32, gain_db: f32, fs: f32) -> Biquad {

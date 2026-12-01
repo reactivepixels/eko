@@ -7,7 +7,7 @@ version = "0.4.38"
 edition = "2021"
 authors = ["Reactive Pixels"]
 
-# Shared dependencies used by more than one workspace member — pinned once here so
+# Shared dependencies used by more than one workspace member, pinned once here so
 # every crate stays on the same version. Member crates opt in with `dep.workspace = true`.
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }

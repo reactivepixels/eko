@@ -8,16 +8,13 @@
  * controls). The registry remains the lookup for a preset's own variants.
  *
  * Pure module — React types + the `Role` type only. No store, no hook, no component import, so
- * nothing can cycle through it and it is free-build safe (the free build registers only free
- * variants; Pro variants arrive via `@pro`'s `proVariants`, mirroring `proThemes`).
+ * nothing can cycle through it.
  *
  * Variant `id`s are a PERSISTED CONTRACT: saved configs reference them. Never rename an id without
  * a config migrator (see ./playerConfig.ts) — a silent rename drops that control from saved players.
  */
 import type { ComponentType } from "react";
 import type { Role } from "./vocabulary";
-
-export type Tier = "free" | "pro";
 
 export interface VariantDefinition {
   /** Stable id used in saved configs, e.g. "studioVolume". NEVER rename without a migrator. */
@@ -26,8 +23,6 @@ export interface VariantDefinition {
   slot: Role;
   /** Picker label, e.g. "Studio · Arc knob". */
   label: string;
-  /** Gating tier. Free build only ever resolves `free` variants. */
-  tier: Tier;
   /** Presentation component — consumes the slot's headless hook; owns its material. */
   Component: ComponentType;
 }
@@ -46,7 +41,7 @@ export function registerVariant(def: VariantDefinition): void {
   else BY_SLOT.set(def.slot, [def]);
 }
 
-/** A variant by id, or undefined (e.g. a Pro variant id in a free build). */
+/** A variant by id, or undefined (e.g. an id from an old saved config). */
 export function getVariant(id: string | undefined): VariantDefinition | undefined {
   return id ? BY_ID.get(id) : undefined;
 }

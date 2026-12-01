@@ -8,7 +8,7 @@
 //! (see `src-tauri/crates/eko-tauri/src/stream.rs`) so the webview loads audio/art CORS-clean without
 //! downloading whole files first; two are **direct**, authenticated upstream URLs for
 //! Rust-side consumers. Getting this backwards is the highest-stakes mistake in this
-//! module — in particular `download_url` (original bytes, for the Pro offline cache)
+//! module, in particular `download_url` (original bytes, for the offline cache)
 //! must never be confused with `stream_src_url` (the native engine's stream, which may
 //! be transcoded by the server), or the bit-perfect claim for cached tracks breaks
 //! silently.
@@ -19,7 +19,7 @@
 //! | `cover_art_url`       | proxied: `stream://localhost/?src=<enc>` | `<img src>`           |
 //! | `stream_src_url`      | direct, authenticated upstream           | native Rust engine    |
 //! | `cover_art_src_url`   | direct, authenticated upstream, sized    | non-webview consumers (e.g. `eko-cli`) |
-//! | `download_url`        | direct, authenticated upstream, `download` (no transcode) | Pro offline cache |
+//! | `download_url`        | direct, authenticated upstream, `download` (no transcode) | offline cache |
 //!
 //! `cover_art_src_url` is the odd one out in that table: it is the *direct* sibling of
 //! `cover_art_url`, added for consumers — like the terminal client — that have no
@@ -191,7 +191,7 @@ pub fn cover_art_src_url(
 /// DIRECT, authenticated `download` endpoint URL — returns the ORIGINAL file bytes,
 /// no transcode, ever. Mirrors `client.ts:251-253`.
 ///
-/// **This is what the Pro offline cache must store.** Substituting
+/// **This is what the offline cache must store.** Substituting
 /// [`stream_src_url`] here would let the cache silently persist transcoded audio,
 /// breaking the bit-perfect guarantee for every cached track.
 pub fn download_url(cfg: &Config, id: &str, salt: &str) -> String {
@@ -218,7 +218,7 @@ pub fn server_key(cfg: &Config) -> String {
 /// Note which endpoint each field points at, because two of them look interchangeable
 /// and are not: `stream_src_url` is the *stream* endpoint (playback; the server may
 /// transcode) while `download_url` is the *download* endpoint (original bytes,
-/// guaranteed). The Pro offline cache reads `download_url`; swapping them would make it
+/// guaranteed). The offline cache reads `download_url`; swapping them would make it
 /// persist transcoded audio and break bit-perfect playback for cached tracks silently.
 pub fn attach_song_urls(cfg: &Config, song: &mut SubSong) {
     song.stream_url = Some(stream_url(cfg, &song.id, &auth::random_salt()));

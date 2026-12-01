@@ -1,11 +1,8 @@
 /**
- * ThemeSwitcher — free dark-mode toggle button (Porcelain ↔ Graphite).
+ * ThemeSwitcher: dark-mode toggle button (light ↔ dark), rendered in TopBar.
  *
- * Light/dark mode is a free feature. This component lives in src/player/
- * (not behind @pro) and is rendered in TopBar in both free and Pro builds.
- *
- * Alternate skins remain Pro-only — registered as themes via @pro's `proThemes`
- * and gated by `isProSkin` in useUiStore (see src/skin/registry.ts).
+ * Alternate skins are registered as themes (see src/skin/registerThemes.ts) and any of them
+ * can be selected from the native Skins menu with no gate.
  */
 import { useUiStore } from "../store/useUiStore";
 

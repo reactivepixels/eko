@@ -4,14 +4,14 @@
  * A preset == the existing `skin` id (porcelain | studio | aether). Selecting a skin (native Skins
  * menu) chooses the preset; each skin then renders only its own slot variants. The cross-skin
  * "Customize" picker was REMOVED — there is no per-slot override layer anymore. The Slot resolver
- * reads: preset default ?? free default.
+ * reads: preset default ?? default.
  *
  * Pure data — only variant id strings + the `Role`/`Skin` types. No component imports.
  */
 import type { Role } from "./vocabulary";
 import type { Skin } from "../store/useUiStore";
 
-/** The free fallback variant per slot — always a registered free (Porcelain) variant. */
+/** The fallback variant per slot: always a registered Porcelain variant. */
 export const DEFAULT_SLOT_VARIANT: Partial<Record<Role, string>> = {
   volume: "porcelainVolume",
   eq: "porcelainEq",
@@ -21,7 +21,7 @@ export const DEFAULT_SLOT_VARIANT: Partial<Record<Role, string>> = {
   meter: "meter",
 };
 
-/** Per-preset slot defaults. Porcelain uses the free defaults; Studio/Aether supply their own
+/** Per-preset slot defaults. Porcelain uses the defaults; Studio/Aether supply their own
  *  control variants. The level meter is the single shared "meter" variant for every preset. */
 const PRESET_SLOTS: Partial<Record<Skin, Partial<Record<Role, string>>>> = {
   porcelain: { ...DEFAULT_SLOT_VARIANT },

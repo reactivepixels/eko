@@ -51,7 +51,7 @@ use eko_net::{Client, Config};
 ///
 /// This is the Rust-side counterpart of `client.ts`'s module-level `let cfg` — the
 /// single place the server password lives now. It is `.manage(…)`d at startup
-/// alongside `StreamOrigin` and the Pro `OfflineCache`.
+/// alongside `StreamOrigin` and the `OfflineCache`.
 ///
 /// The client sits behind an [`Arc`] rather than being stored inline so a command can
 /// clone a handle out, **drop the lock**, and only then make the (blocking, possibly

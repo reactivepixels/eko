@@ -9,7 +9,7 @@ import { useSubsonic } from "./subsonic/useSubsonic";
 import { useLocal } from "./local/useLocal";
 import { useUiStore } from "./store/useUiStore";
 import { usePlayerStore, pauseMainPoll, resumeMainPoll } from "./store/usePlayerStore";
-import { useLicenseStore, useOfflineStore, LicenseModal } from "@pro";
+import { useOfflineStore } from "./offline/useOfflineStore";
 import { useUpdaterStore } from "./store/useUpdaterStore";
 import { restoreState, saveState, startAutosave } from "./store/persist";
 import { AUDIO_EXTENSIONS } from "./audio/loader";
@@ -28,10 +28,7 @@ function App() {
       stopAutosave = startAutosave();
     });
 
-    // Load license status on boot (Pro if a valid key is present, else Free).
-    void useLicenseStore.getState().loadStatus();
-
-    // Silent background update check — fails gracefully if offline or no latest.json yet.
+    // Silent background update check: fails gracefully if offline or no latest.json yet.
     void useUpdaterStore.getState().checkSilent();
 
     // Offline cache: load the entry list and subscribe to download-progress events.
@@ -53,14 +50,14 @@ function App() {
 
     // Flush state synchronously right before the window actually closes. The autosave in
     // startAutosave() is debounced (2500ms) and its timer keeps getting reset by playback
-    // ticking currentTime ~8x/sec, so it may never fire while a track is playing — quitting
+    // ticking currentTime ~8x/sec, so it may never fire while a track is playing. Quitting
     // mid-playback silently dropped whatever changed that session (e.g. volume). This
     // guarantees the final state is always saved, regardless of the pending debounce.
     // NOTE: registering this listener makes Tauri PREVENT the native close (see
     // tauri's manager/window.rs), so the window now only closes via the destroy() that
     // onCloseRequested issues after this handler resolves. Two consequences, both load-bearing:
     // the capability must permit `core:window:allow-destroy`, and this handler must never
-    // throw — a rejection skips destroy and the red traffic light does nothing at all.
+    // throw: a rejection skips destroy and the red traffic light does nothing at all.
     const unlistenClose = win.onCloseRequested(() => {
       try {
         saveState();
@@ -204,7 +201,6 @@ function App() {
       <PlayerApp />
       {source === "server" && !connected && <ConnectPanel />}
       <ManageServersPanel />
-      <LicenseModal />
     </>
   );
 }

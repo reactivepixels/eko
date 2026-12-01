@@ -12,8 +12,8 @@ interface MenuState {
 }
 
 /**
- * Right-click context menu, shared across the library and queue. Returns `open` — a
- * factory that builds an `onContextMenu` handler for a given item list — and `menu`,
+ * Right-click context menu, shared across the library and queue. Returns `open`, a
+ * factory that builds an `onContextMenu` handler for a given item list, and `menu`,
  * the floating element to drop once into the rendering view. The menu closes on outside
  * click, Escape, scroll, blur, or resize, and clamps itself inside the viewport.
  */
@@ -47,7 +47,7 @@ export function useContextMenu() {
     };
   }, [state]);
 
-  // Keep the menu fully on-screen — flip/clamp against the right and bottom edges.
+  // Keep the menu fully on-screen: flip/clamp against the right and bottom edges.
   useLayoutEffect(() => {
     if (!state || !ref.current) return;
     const el = ref.current;

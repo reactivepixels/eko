@@ -65,7 +65,7 @@
   },
   "plugins": {
     "updater": {
-      "__comment": "PROD pubkey (2026-07-07). Private key is the TAURI_SIGNING_PRIVATE_KEY CI secret on eko-pro (+ _PASSWORD); a gitignored backup lives in dev-keys/updater_prod.key(.password). Regenerate with `npm run tauri -- signer generate -w dev-keys/updater_prod.key`.",
+      "__comment": "PROD pubkey (2026-07-07). Private key is the TAURI_SIGNING_PRIVATE_KEY CI secret on this repo (+ _PASSWORD); a gitignored backup lives in dev-keys/updater_prod.key(.password). Regenerate with `npm run tauri -- signer generate -w dev-keys/updater_prod.key`.",
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDIxMTcyMkFGREQ3MEYyNDEKUldSQjhuRGRyeUlYSWQyMVBtajJxUlA2MG5PeWVSMlRuMzRNU2I2bGRZUlZuakxkYlBSajhERlIK",
       "endpoints": ["https://github.com/reactivepixels/eko/releases/latest/download/latest.json"]
     }

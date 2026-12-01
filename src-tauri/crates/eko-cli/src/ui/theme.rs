@@ -14,9 +14,9 @@
 //! An earlier draft filled the footer with `--screen` (`#181b16`) on the theory
 //! that a footer is an amp faceplate and a device screen stays dark. **The GUI
 //! does not do that.** `--screen` is declared once, at `src/player/neu.css:25`,
-//! and no rule in the free app ever reads it — `grep -rn "var(--screen)" src/`
-//! finds nothing. Where the idea is real, in the Pro Aether theme
-//! (`src/pro/themes/aether.css:42`), it is a *recessed well* whose dark value
+//! and no rule in the app ever reads it: `grep -rn "var(--screen)" src/`
+//! finds nothing. Where the idea is real, in the Aether theme
+//! (`src/skin/aether/aether.css:107`), it is a *recessed well* whose dark value
 //! `#232428` sits **three** points under `--bg: #23262c`, not eleven.
 //!
 //! A terminal has no ground colour this crate can read, so there is nothing to

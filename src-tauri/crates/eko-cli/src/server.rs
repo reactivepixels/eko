@@ -39,7 +39,7 @@
 //! The desktop app stores its secrets under the service **`com.reactivepixels.eko`**
 //! with an account name passed straight through from the webview
 //! (`crates/eko-tauri/src/lib.rs`'s `secret_set` / `secret_get`). That namespace
-//! also holds `eko.license.key` and `eko.offline.aes_key`, and a prior review in
+//! also holds `eko.offline.aes_key` and other app secrets, and a prior review in
 //! this project flagged the unvalidated account name as a confused-deputy risk:
 //! anything that can ask the command layer for a key can ask for *any* key in the
 //! namespace.
@@ -57,12 +57,12 @@
 //!    guessing at account names.
 //! 2. **A separate service is a smaller blast radius.** Nothing the desktop's
 //!    unvalidated-key path can be talked into reading reaches this service, and
-//!    nothing here can reach the licence key.
+//!    nothing here can reach the desktop's secrets.
 //!
 //! And the pattern itself is **not** inherited: no caller supplies an account
 //! name. [`account_for`] is the only thing that builds one, it is private, it
 //! prefixes a fixed [`ACCOUNT_PREFIX`], and it rejects any `name` outside
-//! `[A-Za-z0-9._-]{1,64}` — so a config file cannot address `eko.license.key`,
+//! `[A-Za-z0-9._-]{1,64}`, so a config file cannot address `eko.other.secret`,
 //! escape the prefix, or smuggle separators into the account string.
 //!
 //! ## Blocking, and therefore off-thread
@@ -599,7 +599,7 @@ pub fn connect_with(server: &ServerConfig, password: String) -> Result<Connectio
     // A server that echoes the credential back in it would put the credential
     // straight into the footer. That is not hypothetical politeness: this
     // project has already fixed this exact class twice, in `engine.rs` and
-    // `pro/offline.rs`. Here is the only place in the crate that holds the
+    // `offline.rs`. Here is the only place in the crate that holds the
     // password and the message at the same time, so here is the only place that
     // may render that sentence at all — everywhere else uses `describe`, which
     // does not.
@@ -1170,21 +1170,21 @@ mod tests {
     fn a_name_cannot_escape_the_account_prefix() {
         for bad in [
             "",
-            "eko.license.key", // rejected only because of the escape below…
-            "../eko.license.key",
-            "home/../licence",
+            "eko.other.secret", // rejected only because of the escape below…
+            "../eko.other.secret",
+            "home/../other",
             "home key",
             "home\nkey",
             "home:key",
             "hôme",
             &"a".repeat(MAX_NAME_LEN + 1),
         ] {
-            if bad == "eko.license.key" {
+            if bad == "eko.other.secret" {
                 // This one IS in the charset — it is caught by the *prefix*, not
                 // by the filter, which is why the prefix is not decoration.
                 let account = account_for(bad).expect("in-charset");
-                assert_eq!(account, "server.eko.license.key");
-                assert_ne!(account, "eko.license.key");
+                assert_eq!(account, "server.eko.other.secret");
+                assert_ne!(account, "eko.other.secret");
                 continue;
             }
             assert!(
@@ -1202,7 +1202,7 @@ mod tests {
         assert_eq!(KEYCHAIN_SERVICE, "com.reactivepixels.eko.cli");
         assert_ne!(
             KEYCHAIN_SERVICE, "com.reactivepixels.eko",
-            "the CLI must not share the namespace holding eko.license.key"
+            "the CLI must not share the desktop's secrets namespace"
         );
     }
 

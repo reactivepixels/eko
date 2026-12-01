@@ -4,7 +4,7 @@ import { useSignalPath } from "../hooks/useSignalPath";
 /**
  * Roon-style signal path: SOURCE → ENGINE → OUTPUT, with an honest seal that's only "pure"
  * when nothing alters the bits. Pure presentation over `useSignalPath()` (which reads the
- * seal Rust derived — see `eko_core::signal_path`); this file owns only the dropdown
+ * seal Rust derived, see `eko_core::signal_path`); this file owns only the dropdown
  * open-state and formats NOTHING about the signal path itself.
  */
 export function SignalPath() {
@@ -32,14 +32,14 @@ export function SignalPath() {
       className={`sigpath${sp.pure ? " pure" : ""}`}
       title={
         sp.pure
-          ? "Untouched signal path — bit-for-bit to your DAC"
+          ? "Untouched signal path: bit-for-bit to your DAC"
           : // A non-pure seal carrying no long-form label is one whose claim was
             // withdrawn while Rust re-derives it (`unconfirmSeal` in the store). There is
             // no processing to name yet, and "Processing: " with nothing after it would
             // read as a broken string. Say what is actually true instead.
             sp.engineLabel
             ? `Processing: ${sp.engineLabel}`
-            : "Checking the signal path — nothing is claimed until it is verified"
+            : "Checking the signal path: nothing is claimed until it is verified"
       }
     >
       <div className="sp-node sp-source">
@@ -97,7 +97,7 @@ export function SignalPath() {
       <div
         className="sp-node sp-rg"
         onClick={() => setRgOpen((v) => !v)}
-        title="ReplayGain — volume normalisation (off keeps the bit-perfect path)"
+        title="ReplayGain: volume normalisation (off keeps the bit-perfect path)"
         role="button"
         tabIndex={0}
         aria-label={`ReplayGain: ${sp.rgLabel}`}

@@ -403,7 +403,9 @@ mod tests {
             },
         )]);
         engine.player_play("a".into());
-        let snap = wait_for(&engine, |s| s.error.is_some());
+        // The error and the stop land a moment apart, so wait for both rather than
+        // asserting the second straight after seeing the first.
+        let snap = wait_for(&engine, |s| s.error.is_some() && !s.active);
         assert_eq!(snap.error.as_deref(), Some("Couldn't play A"));
         assert!(!snap.active);
         let heard = heard.0.lock().unwrap();

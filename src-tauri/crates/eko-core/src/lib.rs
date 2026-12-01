@@ -6,8 +6,8 @@ pub mod coreaudio;
 pub mod engine;
 pub mod eq_presets;
 pub mod metadata;
+pub mod offline;
+pub mod param_eq;
 pub mod player;
-#[cfg(feature = "pro")]
-pub mod pro;
 pub mod queue;
 pub mod signal_path;

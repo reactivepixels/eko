@@ -4,8 +4,7 @@
 //! `eko-core` and the OpenSubsonic client in `eko-net`; this binary is the
 //! Deck — the terminal frontend that drives them.
 //!
-//! This crate is FREE. It has no `pro` feature and no `src/pro/` module; the
-//! terminal client ships whole in the public MIT repo.
+//! The terminal client ships whole in the public MIT repo.
 
 #![forbid(unsafe_code)]
 

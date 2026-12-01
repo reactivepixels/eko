@@ -1,0 +1,310 @@
+/* Aether variant material, ported from concepts/kit-neumorphic/kit.css.
+   Reads the [data-skin="aether"] tokens set by ./aether.css. Structure is monochrome;
+   accent (var(--accent), inherited from [data-accent]) appears only on live-signal points. */
+
+/* ============================ VOLUME — ticked domed knob ============================ */
+.vol {
+  position: relative;
+  width: var(--box, 96px);
+  height: var(--box, 96px);
+  --size: 64px;
+  cursor: ns-resize;
+  touch-action: none;
+  flex: 0 0 auto;
+}
+/* Recessed seat behind the knob — the deck has no panel (unlike the kit), so without this the
+   white domed cap is invisible on the light surface. Sits inside the tick ring, behind the body. */
+.vol::before {
+  content: "";
+  position: absolute;
+  inset: 11px;
+  border-radius: 50%;
+  background: var(--surface-sunk);
+  box-shadow: var(--recess-deep);
+}
+.ticks {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+}
+.tick {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1.6px;
+  height: 5px;
+  margin: -2.5px 0 0 -0.8px;
+  border-radius: 1px;
+  background: var(--tick);
+  transform-origin: center;
+  transition:
+    background 0.08s,
+    box-shadow 0.08s;
+}
+.tickOn {
+  background: var(--tick-on);
+}
+.tickPk {
+  background: var(--accent);
+}
+.body {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--size);
+  height: var(--size);
+  transform: translate(-50%, -50%);
+}
+.ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--ring-grad);
+  box-shadow:
+    0 18px 24px -6px rgba(var(--sh), 0.5),
+    0 9px 15px -4px rgba(var(--sh), 0.34),
+    0 3px 5px rgba(var(--sh), 0.22),
+    0 1px 0 var(--hi);
+}
+.cap {
+  position: absolute;
+  inset: 3.5px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 40% 34%,
+    var(--cap-a) 0%,
+    var(--cap-b) 58%,
+    var(--cap-c) 100%
+  );
+}
+.dial {
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+}
+.ind {
+  position: absolute;
+  left: 50%;
+  top: 7px;
+  width: 4px;
+  height: 10px;
+  margin-left: -2px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, var(--accent-2), var(--accent));
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.3);
+}
+
+/* ============================ EQ — two-part faders ============================ */
+/* Recessed tray behind the fader bank — the shared deck has no panel (the kit seats faders on one),
+   so the soft near-white thumbs need a sunk, contrasting surface to read in light mode. Token-based,
+   so dark inherits the swap. Sized so the rails stay ~148px (kit --h) inside the padding. */
+.eqfaders {
+  display: flex;
+  gap: 9px;
+  align-items: flex-end;
+  flex: 1;
+  height: 176px;
+  padding: 14px 16px;
+  background: var(--surface-sunk);
+  box-shadow: var(--recess);
+  border-radius: var(--r);
+}
+.fader {
+  position: relative;
+  flex: 1;
+  height: 100%;
+  cursor: ns-resize;
+  touch-action: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.rail {
+  position: relative;
+  flex: 1;
+  width: 100%;
+}
+.railUp {
+  position: absolute;
+  left: 50%;
+  margin-left: -3px;
+  width: 6px;
+  top: 0;
+  height: calc(100% - var(--y, 50%));
+  border-radius: 3px;
+  background: var(--rail-hi);
+  box-shadow:
+    inset 0 0 0 0.5px rgba(178, 180, 188, 0.5),
+    0 1px 0 var(--hi);
+}
+.railDn {
+  position: absolute;
+  left: 50%;
+  margin-left: -1.75px;
+  width: 3.5px;
+  bottom: 0;
+  height: var(--y, 50%);
+  border-radius: 1.75px;
+  background: var(--rail-dark);
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.6),
+    0 0.5px 0 rgba(255, 255, 255, 0.4);
+}
+.thumb {
+  position: absolute;
+  left: 50%;
+  bottom: var(--y, 50%);
+  width: 42px;
+  height: 23px;
+  transform: translate(-50%, 50%);
+  border-radius: 12px;
+  background: radial-gradient(
+    120% 150% at 42% 28%,
+    var(--cap-a) 0%,
+    var(--cap-b) 58%,
+    var(--cap-c) 100%
+  );
+  box-shadow:
+    0 14px 22px -3px rgba(var(--sh), 0.5),
+    0 7px 12px -2px rgba(var(--sh), 0.38),
+    0 3px 5px rgba(var(--sh), 0.24),
+    inset 0 1px 1px var(--cap-in-hi),
+    inset 0 -3px 5px var(--cap-in-lo);
+}
+.grip {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 22px;
+  height: 7px;
+  transform: translate(-50%, -50%);
+  border-radius: 4px;
+  background: linear-gradient(180deg, var(--grip-a), var(--grip-b));
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.12),
+    0 1px 0 rgba(255, 255, 255, 0.2);
+}
+.fl {
+  margin-top: 8px;
+  font: 600 10px/1 var(--mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+/* ============================ TRANSPORT — round buttons ============================ */
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.controls.dim {
+  opacity: 0.5;
+}
+.rbtn {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  border: 0;
+  cursor: pointer;
+  color: var(--ink);
+  background: linear-gradient(180deg, var(--rbtn-a), var(--rbtn-b));
+  box-shadow:
+    0 4px 7px -2px rgba(var(--sh), 0.26),
+    0 1px 2px rgba(var(--sh), 0.18),
+    inset 0 1.5px 1px var(--cap-in-hi),
+    inset 0 -3px 5px rgba(var(--sh), 0.12);
+}
+.rbtn:active {
+  box-shadow: var(--recess);
+}
+.rbtn svg {
+  width: 20px;
+  height: 20px;
+  fill: currentColor;
+}
+.rbtnSm {
+  width: 40px;
+  height: 40px;
+  color: var(--ink-2);
+}
+.rbtnSm svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.rbtnSm.on {
+  color: var(--accent);
+}
+.play {
+  width: 60px;
+  height: 60px;
+  color: var(--on-ink);
+  background: linear-gradient(180deg, var(--on-2), var(--on));
+  box-shadow:
+    0 7px 13px -4px rgba(var(--sh), 0.36),
+    0 2px 5px rgba(var(--sh), 0.24),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.22),
+    inset 0 -3px 6px rgba(0, 0, 0, 0.28);
+}
+.play svg {
+  width: 24px;
+  height: 24px;
+}
+
+/* ============================ SEEK — recessed track + accent playhead ============================ */
+.scrub {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+}
+.time {
+  font: 600 11px/1 var(--mono);
+  color: var(--ink-3);
+  min-width: 34px;
+}
+.timeR {
+  text-align: right;
+}
+.strack {
+  position: relative;
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  cursor: pointer;
+  background: var(--surface-lo);
+  box-shadow: var(--recess);
+}
+.sfill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: 3px;
+  background: linear-gradient(180deg, var(--on-2), var(--on));
+}
+.sknob {
+  position: absolute;
+  top: 50%;
+  width: 16px;
+  height: 16px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 32%, var(--cap-a), var(--cap-c) 75%);
+  box-shadow:
+    0 3px 6px -1px rgba(var(--sh), 0.42),
+    0 1px 2px rgba(var(--sh), 0.28),
+    inset 0 1px 1px var(--cap-in-hi),
+    0 0 0 1.5px rgba(var(--accent-rgb), 0.6);
+}
+
+/* Meter is now the shared <Meter> (.meter/.mbar in neu.css) — no per-theme meter material. */
