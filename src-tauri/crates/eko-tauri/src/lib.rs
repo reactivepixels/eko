@@ -384,6 +384,7 @@ fn write_file_secrets(app: &tauri::AppHandle, map: &std::collections::HashMap<St
 /// its content replaced and is tightened to 0600 as well.
 fn write_private_file(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
+    let existed = path.exists();
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
     #[cfg(unix)]
@@ -392,11 +393,15 @@ fn write_private_file(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<(
         options.mode(0o600);
     }
     let mut file = options.open(path)?;
+    // `mode` only applies when the file is created. One that was already there keeps its old
+    // permissions, so tighten those.
     #[cfg(unix)]
-    {
+    if existed {
         use std::os::unix::fs::PermissionsExt;
         file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
     }
+    #[cfg(not(unix))]
+    let _ = existed;
     file.write_all(bytes)
 }
 
@@ -696,7 +701,8 @@ mod secrets_file_tests {
     fn a_new_secrets_file_is_owner_only() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("secrets.json");
-        // A permissive umask must not leak into the new file.
+        // The mode must come from the create call itself: nothing chmods a new file later,
+        // and the usual umask (022) would otherwise leave it 0644.
         write_private_file(&path, b"{}").unwrap();
         let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600);
