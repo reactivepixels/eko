@@ -1,44 +1,46 @@
-# Gapless playback — design (build with the maintainer, ear-test required)
+# Gapless playback
 
 ## The tension
-EKO's identity is **bit-perfect** = output at the file's own sample rate, untouched bits.
-True gapless needs ONE continuous cpal stream across tracks. But a stream runs at ONE
-device rate. So:
-- Tracks that share a sample rate (a normal album: all 44.1/16 or all 96/24) → can be fed
-  through one stream **gaplessly AND bit-perfectly**.
-- A rate change between tracks → the stream must be torn down + rebuilt at the new rate
-  (a tiny gap), OR the next track gets resampled (not bit-perfect). EKO should rebuild
-  (keep bit-perfect) — a gap only between differing-rate tracks, which is rare mid-album.
+EKO's identity is bit-perfect: output at the file's own sample rate, with untouched
+samples. Gapless playback needs one continuous output stream across tracks, but a stream
+runs at one device rate. So:
 
-This is exactly how Roon behaves. It's the honest design.
+- Tracks that share a sample rate (a normal album, all 44.1/16 or all 96/24) play through
+  one stream, gaplessly and bit-perfectly.
+- When the rate changes between tracks, the stream is torn down and rebuilt at the new
+  rate. That leaves a short gap, and the samples stay bit-perfect. EKO does not resample
+  the next track to hide the seam.
 
-## Approach: append into the running stream when rates match
-The decode loop already resamples every chunk to the session's `out_rate`/`out_ch` and
-appends to `shared.samples`; the cpal callback just reads that growing buffer. So:
+This is how Roon behaves too. A rate change in the middle of an album is rare, so the gap
+is rare.
 
-1. **Enqueue** — `engine_enqueue(path|url)` stores the next source on the session
-   (Mutex<Option<Source>>), set by the frontend when the current track is ~10s from end.
-2. **On EOF of the current decoder**, instead of `done=true`:
-   - If a next source is queued, probe it. If its `file_rate == out_rate` (and channels
-     fit) → build its decoder and **continue the same loop**, appending its resampled
-     samples to `shared.samples`. Record the boundary sample offset; bump
-     `track_seq: AtomicUsize`.
-   - Else → set `done=true` as today; the frontend does a normal `next()` (stream rebuilds
-     at the new rate — small gap, bit-perfect preserved).
-3. **Frontend sync** — poll `track_seq`. When it increments, advance `currentIndex` + 1 and
-   `pushNowPlaying()` WITHOUT restarting playback. Suppress the old poll-detected-end →
-   `next()` path while a gapless continuation is armed.
+## How it works
+The decode loop resamples every chunk to the session's output rate and appends it to the
+shared sample buffer. The output callback only reads that buffer, so joining a track is
+just more appending.
 
-## Edge cases to handle
-- `total`/duration + the scrub bar must reflect the CURRENT track, not the concatenated
-  buffer → track per-segment [start,len] and report position relative to the current one.
-- Seek must clamp within the current track's segment.
-- Stop / manual next/prev must cancel the armed next source and reset segments.
-- URL (server) next-source needs its downloader thread started at enqueue time so the
-  bytes are ready at the boundary (pre-buffer).
-- Pre-buffer the next track early enough that decode keeps ahead of playback at the seam.
+1. When the decoder reaches the end of the current track, it asks the engine-owned queue
+   what comes next (`Continuer::next_after` in `engine.rs`). The queue lives in
+   `src-tauri/crates/eko-core/src/player/`, not in the webview, so this works with the
+   window hidden.
+2. If there is a next item, the engine opens it. Local files, offline-cache files and
+   server URLs are all handled here, so a stream starts downloading before the seam.
+3. If the next track has the same native sample rate as the current one, its decoder takes
+   over the same loop and its samples are appended after a recorded boundary. The seam is
+   a pure join, and it stays bit-perfect when the output rate equals the file rate.
+4. If the rate differs, the engine keeps the opened track, ends the session with a
+   rate-change reason, and the player starts a fresh stream at the new rate with the track
+   it already opened. A server stream is not downloaded twice.
+5. The playhead crossing a boundary advances the queue and announces the new track once.
+   Playback is not restarted.
 
-## Why not tonight
-Touches the core decode loop, position/seek math, and the track-advance path — high
-regression risk, and the payoff (no seam) can only be confirmed by ear. Build it with the maintainer
-listening; keep the non-gapless path byte-for-byte unchanged as the fallback.
+The comparison uses the file's native rate, not the device rate. On a device locked to
+another rate (a 44.1 kHz album on a 48 kHz Bluetooth output) every track resamples
+identically, so the join still works.
+
+## Edge cases
+- The scrub bar and duration describe the current track. The engine keeps a start offset
+  for each track in the buffer and reports position relative to the current one.
+- Seeking stays inside the current track.
+- A next item that cannot be opened ends the session with an open-failed reason, and the
+  player decides what to do with it, instead of stalling the stream.

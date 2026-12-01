@@ -8,8 +8,6 @@ The project is pre-1.0: the API and feature set are still settling.
 
 ## [Unreleased]
 
-Everything below reflects what has been built and verified to compile and run.
-
 ## [0.5.0] - 2026-12-01
 
 Everything is free now. EKO is one app with every feature in it, open source under MIT.

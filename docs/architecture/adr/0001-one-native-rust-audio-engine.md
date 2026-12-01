@@ -1,4 +1,4 @@
-# ADR 0001 — One native Rust audio engine (retire Web Audio)
+# ADR 0001: One native Rust audio engine (retire Web Audio)
 
 **Status:** Accepted
 
@@ -9,8 +9,8 @@ be byte-for-byte identical to the samples in the source file, with no resampling
 and no implicit gain change introduced by the platform.
 
 The original implementation used the Web Audio API (a browser API surfaced via
-Tauri's WKWebView) to decode and play audio. Web Audio is convenient — it is
-JavaScript-native and requires no native code — but it is structurally
+Tauri's WKWebView) to decode and play audio. Web Audio is convenient (it is
+JavaScript-native and requires no native code) but it is structurally
 incompatible with bit-perfect output:
 
 - WKWebView's Web Audio pipeline resamples everything to the OS mixer's current
@@ -22,13 +22,13 @@ incompatible with bit-perfect output:
 - Any custom DSP (EQ, spectrum analysis) applied in JavaScript runs after
   decode in a context that has already been resampled.
 
-Additionally, maintaining two code paths — one for local files (Web Audio) and
-one intended for server streams — increases complexity without benefit.
+Additionally, maintaining two code paths, one for local files (Web Audio) and
+one intended for server streams, increases complexity without benefit.
 
 ## Decision
 
 Retire the Web Audio API entirely. Implement a single native Rust audio engine
-(`src-tauri/src/engine.rs`) that handles all sources and all DSP:
+(`src-tauri/crates/eko-core/src/engine.rs`) that handles all sources and all DSP:
 
 - `symphonia` for format detection and packet decode (supports FLAC, ALAC, MP3,
   AAC, WAV, OGG, Opus, and more).
@@ -52,7 +52,7 @@ No audio processing runs in the web layer.
   formats.
 - DSP quality is fully under EKO's control (filter coefficients, precision,
   bypass logic).
-- Binary size stays small — no bundled audio engine beyond what Rust crates
+- Binary size stays small, with no bundled audio engine beyond what Rust crates
   bring in.
 
 **Negative / trade-offs:**
@@ -62,3 +62,11 @@ No audio processing runs in the web layer.
   priority-inversion risk in the cpal callback. Observed in practice: none.
 - Losing Web Audio also loses its format-fallback for browser-only builds;
   EKO is macOS-only (v1), so this is acceptable.
+
+## Update (2026-12)
+
+The engine now lives in the `eko-core` crate, which has no Tauri dependency, so the
+desktop app and the terminal client share it. Beyond the original decision, the engine
+also owns the playback queue and track advance, and it runs a parametric EQ (up to 20
+bands) as an alternative to the 10-band graphic EQ. The bypass applies only when the EQ
+is flat or off, the volume is at unity and no ReplayGain is applied.
