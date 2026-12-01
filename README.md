@@ -6,6 +6,8 @@
 
 Bit-perfect Rust audio engine · neumorphic Braun-inspired UI · Navidrome/Subsonic + local files.
 
+[![Latest release](https://img.shields.io/github/v/release/reactivepixels/eko?color=ef6a1e)](https://github.com/reactivepixels/eko/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/reactivepixels/eko/total?color=2c2b27)](https://github.com/reactivepixels/eko/releases)
 [![CI](https://github.com/reactivepixels/eko/actions/workflows/ci.yml/badge.svg)](https://github.com/reactivepixels/eko/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-ef6a1e.svg)](./LICENSE)
 [![Platform: macOS](https://img.shields.io/badge/platform-macOS-2c2b27.svg)](#requirements)
