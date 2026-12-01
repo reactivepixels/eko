@@ -50,37 +50,37 @@ EKO is signed and notarized by Apple, so it opens with a normal double-click, wi
 
 ## Features
 
-- Native bit-perfect engine: `symphonia` decode → `cpal` output at the file's own sample
+- **Native bit-perfect engine**: `symphonia` decode → `cpal` output at the file's own sample
   rate, with a true bit-perfect bypass when nothing is touching the samples. Supports FLAC,
   ALAC, MP3, AAC, WAV, AIFF, OGG, and Opus.
-- CoreAudio device-rate matching: EKO owns the output device's nominal rate while playing,
+- **CoreAudio device-rate matching**: EKO owns the output device's nominal rate while playing,
   the way the high-end players do. No OS mixer resample.
-- Honest signal path: a Roon-style `SOURCE → OUTPUT` chain with a dedicated bit-perfect
+- **Honest signal path**: a Roon-style `SOURCE → OUTPUT` chain with a dedicated bit-perfect
   seal that reflects the *actual* state, never an assumption.
-- Real 10-band graphic EQ: RBJ peaking biquads in the engine (fully bypassed when flat).
-- Parametric EQ with AutoEQ import: up to 20 bands with a preamp. Load an AutoEQ
+- **Real 10-band graphic EQ**: RBJ peaking biquads in the engine (fully bypassed when flat).
+- **Parametric EQ with AutoEQ import**: up to 20 bands with a preamp. Load an AutoEQ
   `ParametricEQ.txt` to match your headphones. Turn it off and the bit-perfect path is back.
-- Spectrum analyser: a 32-band FFT driven by the engine, rendered as segmented LEDs.
-- GPU visualizer: full-window WebGL scenes shaped by the music in real time: Galaxy (a
+- **Spectrum analyser**: a 32-band FFT driven by the engine, rendered as segmented LEDs.
+- **GPU visualizer**: full-window WebGL scenes shaped by the music in real time: Galaxy (a
   quarter-million particles simulated on the GPU), Cymatics and Murmuration (menu bar:
   Visualizer).
-- Output device selection: pick your DAC explicitly.
-- ReplayGain: track/album volume normalisation read from tags and applied as engine gain
+- **Output device selection**: pick your DAC explicitly.
+- **ReplayGain**: track/album volume normalisation read from tags and applied as engine gain
   (off = bit-perfect preserved).
-- Gapless playback: seamless same-rate album playback with no gap between tracks.
-- Local library & servers: browse and sort a local library, plus Navidrome / OpenSubsonic
+- **Gapless playback**: seamless same-rate album playback with no gap between tracks.
+- **Local library & servers**: browse and sort a local library, plus Navidrome / OpenSubsonic
   streaming (multi-server), all through the one engine.
-- Offline playback: keep Navidrome tracks on your Mac and play them with no connection.
-- Smart playlists & instant mix (Navidrome): rule-based playlists that stay up to date, and
+- **Offline playback**: keep Navidrome tracks on your Mac and play them with no connection.
+- **Smart playlists & instant mix (Navidrome)**: rule-based playlists that stay up to date, and
   a one-click mix built from any track or album.
-- Queue management: reorder the queue, play-next / add-to-queue.
-- Lyrics, scrobbling & sleep timer: synced/plain lyrics, Last.fm-style scrobbling, and a
+- **Queue management**: reorder the queue, play-next / add-to-queue.
+- **Lyrics, scrobbling & sleep timer**: synced/plain lyrics, Last.fm-style scrobbling, and a
   sleep timer (Controls menu).
-- macOS media keys & Now Playing: F7/F8/F9 and the Control-Center now-playing card drive EKO.
-- Auto-updater: checks GitHub Releases and offers a one-click background update.
-- Mini player: a compact always-on-top window that reads engine state directly.
-- Keyboard-first: space/⏯, seek, volume, next/prev, mute, all from the keyboard.
-- Skins: the neumorphic Porcelain skin (light "Porcelain" + dark "Graphite"),
+- **macOS media keys & Now Playing**: F7/F8/F9 and the Control-Center now-playing card drive EKO.
+- **Auto-updater**: checks GitHub Releases and offers a one-click background update.
+- **Mini player**: a compact always-on-top window that reads engine state directly.
+- **Keyboard-first**: space/⏯, seek, volume, next/prev, mute, all from the keyboard.
+- **Skins**: the neumorphic Porcelain skin (light "Porcelain" + dark "Graphite"),
   plus Studio and Aether (menu bar: Skins), with a user-selectable accent.
 
 ## Screenshots
