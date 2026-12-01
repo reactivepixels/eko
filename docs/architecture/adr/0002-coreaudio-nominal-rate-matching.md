@@ -1,4 +1,4 @@
-# ADR 0002 — CoreAudio HAL nominal sample-rate matching for true bit-perfect on macOS
+# ADR 0002: CoreAudio HAL nominal sample-rate matching for true bit-perfect on macOS
 
 **Status:** Accepted
 
@@ -12,10 +12,10 @@ mixer interpolates from 44.1 to 48 kHz before the samples reach the DAC. The
 samples EKO sends are not the samples the DAC receives.
 
 This is the behaviour of every player that uses cpal or the system audio API
-without explicitly managing the device rate — including, historically, Apple Music
+without explicitly managing the device rate, including, historically, Apple Music
 itself (which EKO benchmarks against). The OS resample is not inaudible on a
-resolving DAC; the maintainer's A/B test (EKO vs Apple Music lossless on the same track,
-2026-06-19) confirms the difference is audible.
+resolving DAC: an A/B test against Apple Music lossless on the same track was
+audible.
 
 macOS exposes `kAudioDevicePropertyNominalSampleRate` via the CoreAudio HAL API.
 Setting this property changes the rate at which the output device's clock
@@ -27,7 +27,7 @@ hand-written FFI layer.
 
 ## Decision
 
-Write `src-tauri/src/coreaudio.rs` — a macOS-only module containing:
+Write `src-tauri/crates/eko-core/src/coreaudio.rs`, a macOS-only module containing:
 
 1. A function to enumerate CoreAudio output devices and find one by name (to
    match the device chosen in the output device picker, ADR 0001).
@@ -71,5 +71,11 @@ port (parked) will require a different approach via `AVAudioSession`.
   close was considered and rejected: detecting all termination paths
   (normal stop, crash, force-quit) reliably enough to guarantee a restore is
   disproportionate effort.
-- No equivalent on iOS — the iOS port cannot offer the same bit-perfect
+- No equivalent on iOS: the iOS port cannot offer the same bit-perfect
   guarantee without a platform-specific alternative.
+
+## Update (2026-12)
+
+The module now lives in the `eko-core` crate. The seal's decision is made in Rust
+(`signal_path.rs`) from the same `dev_rate` and `src_rate` readings, and
+`SignalPath.tsx` renders the result.

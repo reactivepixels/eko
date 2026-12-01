@@ -1,47 +1,39 @@
-# ReplayGain — design & remaining work
+# ReplayGain
 
-**Status:** engine + metadata + tests **done** (off by default); frontend wiring + ear-verify
-remaining. This is the spec for finishing it.
+ReplayGain evens out loudness between tracks and albums. It is off by default. Off keeps
+the bit-perfect path, because any gain other than unity touches the samples.
 
-## What's done (engine side)
+## Modes
+Choose Off, Track or Album in the signal-path panel.
 
-- `metadata.rs` reads `REPLAYGAIN_TRACK_GAIN` / `REPLAYGAIN_ALBUM_GAIN` (dB) and
-  `REPLAYGAIN_TRACK_PEAK` / `REPLAYGAIN_ALBUM_PEAK` (linear) into `TrackMetadata`
-  (`rgTrackGain`, `rgAlbumGain`, `rgTrackPeak`, `rgAlbumPeak`). Tolerant parser
-  `parse_rg_gain_db` handles `"-6.34 dB"`, `"+3 dB"`, `"-6.34"`, any case.
-- `engine_set_replaygain(gainDb: Option<f32>)` stores a linear multiplier
-  (`10^(dB/20)`, clamped `0..=4`) in `Shared.rg_gain` (lock-free `AtomicU32`, default
-  unity). It's folded into the volume multiply in the cpal callback.
-- **Bit-perfect is preserved:** the bypass predicate is now `is_bitperfect(eq_active,
-  vol, rg_gain)` — bypass only when EQ flat AND volume unity AND `rg_gain == 1.0`.
-  Unit-tested. Default `rg_gain == 1.0` ⇒ default runtime behaviour is unchanged.
-- `nativeEngine.setReplayGain(gainDb | null)` wrapper exists.
+- Off: no gain is applied.
+- Track: the track's `REPLAYGAIN_TRACK_GAIN` is used.
+- Album: the album gain is used, and a track with no album gain falls back to its track
+  gain.
+- A track with no ReplayGain tags gets no gain, so it stays bit-perfect.
 
-## What remains (frontend — do with the maintainer, ear-verify)
+## Where the tags come from
+Local files: `metadata.rs` in `eko-core` reads `REPLAYGAIN_TRACK_GAIN`,
+`REPLAYGAIN_ALBUM_GAIN` (dB) and the matching peak tags (linear). The parser accepts
+`"-6.34 dB"`, `"+3 dB"` and `"-6.34"`, in any case.
 
-1. **Setting** in `usePlayerStore` (or `useUiStore`): `replayGainMode: "off" | "track" | "album"`,
-   default `"off"`, persisted (add to `persist.ts`).
-2. **Apply on track load.** Where a track starts (`playAt` / the native play path), compute
-   the gain and call `nativeEngine.setReplayGain(...)`:
-   - `off` → `setReplayGain(null)`.
-   - `track` → `rgTrackGain`; `album` → `rgAlbumGain ?? rgTrackGain`.
-   - **Peak limiting (clipping guard):** if a positive gain would push the peak over full
-     scale, reduce it. With peak `p` (linear) and gain `g` dB: max safe gain is
-     `-20·log10(p)` dB; use `min(chosenGainDb, maxSafeDb)`. If no peak tag, optionally apply
-     a small headroom (e.g. cap boosts at 0 dB, i.e. only attenuate) — decide with the maintainer.
-   - If the track has no RG tags, `setReplayGain(null)` (leave it bit-perfect).
-3. **Navidrome:** the Subsonic API can return `replayGain` on `getSong`/`song` objects
-   (`trackGain`, `albumGain`, `trackPeak`, `albumPeak`). Map those into the same fields in
-   the subsonic client so server tracks normalise too. (Local already carries them.)
-4. **UI.** A 3-way control (Off / Track / Album). Likely homes: the signal-path area or a
-   small settings popover. Keep it consistent with the neumorphic control vocabulary. When RG
-   is active and non-zero, the **seal already shows non-bit-perfect** (the gain ≠ unity), which
-   is correct and honest — consider a dedicated `REPLAYGAIN` seal label (optional; engine could
-   expose `rgActive` on `EngineStatus` if we want the seal to name it specifically).
+Navidrome: the OpenSubsonic `replayGain` object on a song (`trackGain`, `albumGain`,
+`trackPeak`, `albumPeak`) fills the same fields, so server tracks normalise too, on servers
+that send it.
 
-## Ear-verification checklist (the maintainer)
+## How the gain is chosen
+The decision is made in Rust, in `signal_path.rs` (`replaygain_decision`), when a track
+starts and whenever you change the mode.
 
-- Off = identical to today; seal still reads BIT-PERFECT on a clean track.
-- Track mode on a loud master + a quiet master → perceived loudness matches.
-- A track with a high peak + positive album gain does **not** clip (peak limiting works).
-- Switching Off↔Track flips the seal between BIT-PERFECT and processed.
+1. Pick the gain and peak for the mode.
+2. Limit the gain so the peak cannot clip. With peak `p`, the largest safe gain is
+   `-20 * log10(p)` dB, and the chosen gain is the smaller of the two. With no peak tag,
+   the tagged gain is used as is.
+3. The engine turns the result into a linear multiplier (`10^(dB/20)`, clamped to 0 to 4)
+   and applies it in the output callback together with the volume.
+
+## The seal
+The bypass in the output callback is taken only when the EQ is flat, the volume is at
+unity and the ReplayGain multiplier is exactly 1.0. A correction smaller than 0.01 dB is
+treated as none for the seal. When ReplayGain is active the seal reads REPLAYGAIN and the
+signal path shows the mode and the applied dB, for example `Album · -6.5 dB`.

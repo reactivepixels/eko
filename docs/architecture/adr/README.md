@@ -20,7 +20,7 @@ are not a planning tool; they are a record of why things are the way they are.
 ## Template
 
 ```markdown
-# ADR NNNN — Title
+# ADR NNNN: Title
 
 **Status:** Proposed | Accepted | Deprecated | Superseded by [NNNN](NNNN-…)
 
@@ -34,5 +34,5 @@ What was decided?
 
 ## Consequences
 
-What are the results — positive and negative?
+What are the results, positive and negative?
 ```

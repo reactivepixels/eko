@@ -6,6 +6,8 @@
 
 Bit-perfect Rust audio engine · neumorphic Braun-inspired UI · Navidrome/Subsonic + local files.
 
+[![Latest release](https://img.shields.io/github/v/release/reactivepixels/eko?color=ef6a1e)](https://github.com/reactivepixels/eko/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/reactivepixels/eko/total?color=2c2b27)](https://github.com/reactivepixels/eko/releases)
 [![CI](https://github.com/reactivepixels/eko/actions/workflows/ci.yml/badge.svg)](https://github.com/reactivepixels/eko/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-ef6a1e.svg)](./LICENSE)
 [![Platform: macOS](https://img.shields.io/badge/platform-macOS-2c2b27.svg)](#requirements)
@@ -24,10 +26,10 @@ your DAC. EKO doesn't. It decodes natively and plays each track **at its own sam
 copying the decoded samples to the output **untouched**, the same thing Roon and Audirvana
 do, in a small, fast, beautiful app you own.
 
-> **Bit-perfect, stated honestly.** The untouched-samples path is taken only when **volume is
-> at unity, the EQ is flat, and the output device's rate matches the file's**. Change any of
-> those and EKO tells you: the signal-path "seal" reads `BIT-PERFECT`, or honestly downgrades
-> to `RESAMPLED` / `EQ` / `VOLUME`. The claim is always falsifiable in the UI.
+> Bit-perfect, stated honestly. The untouched-samples path is taken only when volume is
+> at unity, the EQ is flat, and the output device's rate matches the file's. Change any of
+> those and EKO tells you: the signal-path seal reads `BIT-PERFECT`, or downgrades to
+> `RESAMPLED`, `EQ` or `VOLUME`. You can check the claim in the UI at any time.
 
 On macOS, EKO sets the output device's nominal sample rate to match the file (via the
 CoreAudio HAL) so a 44.1 kHz track plays at 44.1 and a 96 kHz track plays at 96, with no silent
@@ -35,7 +37,7 @@ system resample. Watch **Audio MIDI Setup** follow the music.
 
 ## Download
 
-**[⬇ Download the latest macOS build](https://github.com/reactivepixels/eko/releases/latest)**: a ready-to-run **universal** `.dmg` (Apple Silicon & Intel). No build step required.
+[Download the latest macOS build](https://github.com/reactivepixels/eko/releases/latest). It is a universal `.dmg` (Apple Silicon and Intel). No build step needed.
 
 Or install with [Homebrew](https://brew.sh):
 
@@ -63,7 +65,7 @@ EKO is signed and notarized by Apple, so it opens with a normal double-click, wi
 - **Spectrum analyser**: a 32-band FFT driven by the engine, rendered as segmented LEDs.
 - **GPU visualizer**: full-window WebGL scenes shaped by the music in real time: Galaxy (a
   quarter-million particles simulated on the GPU), Cymatics and Murmuration (menu bar:
-  **Visualizer**).
+  Visualizer).
 - **Output device selection**: pick your DAC explicitly.
 - **ReplayGain**: track/album volume normalisation read from tags and applied as engine gain
   (off = bit-perfect preserved).
@@ -71,17 +73,17 @@ EKO is signed and notarized by Apple, so it opens with a normal double-click, wi
 - **Local library & servers**: browse and sort a local library, plus Navidrome / OpenSubsonic
   streaming (multi-server), all through the one engine.
 - **Offline playback**: keep Navidrome tracks on your Mac and play them with no connection.
-- **Smart playlists & instant mix** (Navidrome): rule-based playlists that stay up to date, and
+- **Smart playlists & instant mix (Navidrome)**: rule-based playlists that stay up to date, and
   a one-click mix built from any track or album.
 - **Queue management**: reorder the queue, play-next / add-to-queue.
 - **Lyrics, scrobbling & sleep timer**: synced/plain lyrics, Last.fm-style scrobbling, and a
-  sleep timer.
+  sleep timer (Controls menu).
 - **macOS media keys & Now Playing**: F7/F8/F9 and the Control-Center now-playing card drive EKO.
 - **Auto-updater**: checks GitHub Releases and offers a one-click background update.
 - **Mini player**: a compact always-on-top window that reads engine state directly.
 - **Keyboard-first**: space/⏯, seek, volume, next/prev, mute, all from the keyboard.
-- **Skins**: the neumorphic **Porcelain** skin (light "Porcelain" + dark "Graphite"),
-  plus **Studio** and **Aether** (menu bar: **Skins**), with a user-selectable accent.
+- **Skins**: the neumorphic Porcelain skin (light "Porcelain" + dark "Graphite"),
+  plus Studio and Aether (menu bar: Skins), with a user-selectable accent.
 
 ## Screenshots
 
@@ -105,9 +107,9 @@ The site and docs are live at **[reactivepixels.com/eko](https://reactivepixels.
 
 ## Requirements
 
-- **macOS** (Apple Silicon or Intel). EKO is macOS-only for v1: the bit-perfect device-rate
+- macOS (Apple Silicon or Intel). EKO is macOS-only for v1: the bit-perfect device-rate
   matching uses the CoreAudio HAL, which has no cross-platform equivalent. The prebuilt DMG is
-  **universal**: a single signed & notarized download runs natively on both Apple Silicon and
+  universal: a single signed and notarized download runs natively on both Apple Silicon and
   Intel Macs.
 - A DAC or audio interface to hear the difference (though it's a better path on any output).
 
@@ -116,6 +118,7 @@ The site and docs are live at **[reactivepixels.com/eko](https://reactivepixels.
 **Prerequisites**
 
 - [Rust](https://rustup.rs) (stable) and [Node.js](https://nodejs.org) 22+ (an `.nvmrc` pins it, `nvm use`).
+- Xcode command-line tools (`xcode-select --install`).
 
 **Steps**
 
@@ -134,6 +137,10 @@ npm run tauri build    # produce a release .app / .dmg in src-tauri/target/relea
 npm run typecheck      # tsc --noEmit
 npm run lint           # eslint
 npm run format:check   # prettier --check
+npm test               # vitest
+
+# Rust checks
+cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 ```
 
 ## How it works
@@ -141,7 +148,9 @@ npm run format:check   # prettier --check
 EKO is **Tauri 2**: a Rust core with a React + TypeScript webview. The defining decision is
 that **all audio lives in Rust, in one engine**: local files and Navidrome streams both decode
 in `symphonia` and play through `cpal` at the file's native rate. The frontend is purely UI +
-state (Zustand); it never touches samples.
+state (Zustand); it never touches samples. The Rust side is a workspace: `eko-core` (engine, EQ, offline
+cache), `eko-net` (OpenSubsonic client), `eko-tauri` (the app shell and menus) and `eko-cli`
+(a terminal client).
 
 Read the full **[architecture deep-dive](./docs/architecture/overview.md)** and the
 **[decision records](./docs/architecture/adr/)** for the *why* behind the one-engine design,
@@ -172,9 +181,10 @@ verification. The PR template walks you through it.
 
 ## Roadmap & status
 
-EKO is pre-1.0 and actively developed. The core is in place: the bit-perfect engine, gapless
-playback, ReplayGain, the 10-band EQ, Navidrome/Subsonic streaming, lyrics and scrobbling all
-ship today. Near-term focus is a signed & notarized release and continued polish.
+EKO is pre-1.0 and actively developed. The bit-perfect engine, gapless playback, ReplayGain,
+the graphic and parametric EQ, Navidrome streaming, offline playback, smart playlists, lyrics
+and scrobbling all ship today. Releases are signed and notarized. Next up is more polish and
+more skins.
 
 ## License
 
