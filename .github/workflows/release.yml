@@ -35,7 +35,7 @@ jobs:
     name: Build and publish the EKO DMG
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Setup Node 22
         uses: actions/setup-node@v4
