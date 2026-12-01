@@ -376,13 +376,28 @@ fn write_file_secrets(app: &tauri::AppHandle, map: &std::collections::HashMap<St
     let Ok(raw) = serde_json::to_string(map) else {
         return;
     };
-    if std::fs::write(&path, raw).is_ok() {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
-        }
+    let _ = write_private_file(&path, raw.as_bytes());
+}
+
+/// Write `bytes` to `path`, creating it readable by the owner only from the first byte
+/// (no window where a fresh file has the default umask). A file that already exists keeps
+/// its content replaced and is tightened to 0600 as well.
+fn write_private_file(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
     }
+    let mut file = options.open(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    }
+    file.write_all(bytes)
 }
 
 /// Store `value` for `key` — in the Keychain (when usable) and always in the file
@@ -669,5 +684,34 @@ mod menu_tests {
             skins_menu_checked("theme:dark", "studio", "cyan", "light"),
             Some(false)
         );
+    }
+}
+
+#[cfg(all(test, unix))]
+mod secrets_file_tests {
+    use super::write_private_file;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn a_new_secrets_file_is_owner_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("secrets.json");
+        // A permissive umask must not leak into the new file.
+        write_private_file(&path, b"{}").unwrap();
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        assert_eq!(std::fs::read(&path).unwrap(), b"{}");
+    }
+
+    #[test]
+    fn an_existing_loose_file_is_tightened_and_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("secrets.json");
+        std::fs::write(&path, b"old old old").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        write_private_file(&path, b"{}").unwrap();
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        assert_eq!(std::fs::read(&path).unwrap(), b"{}");
     }
 }
