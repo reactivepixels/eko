@@ -17,6 +17,20 @@ use std::sync::Arc;
 use eko_core::offline::{CacheEntry, CacheProgress, CacheStats, OfflineCache};
 use tauri::Emitter;
 
+use super::subsonic::SubsonicClient;
+
+/// The configured server's key (its base URL), as held in Rust. The offline cache files a
+/// track under it, and only downloads from its origin. The webview does not supply it.
+fn current_server(client: &SubsonicClient) -> Option<String> {
+    client
+        .current()
+        .map(|c| eko_net::urls::server_key(c.config()))
+}
+
+fn require_server(client: &SubsonicClient) -> Result<String, String> {
+    current_server(client).ok_or_else(|| "Connect to a server first.".to_string())
+}
+
 /// Download and cache a single track by its Subsonic ID.
 ///
 /// `download_url` must be the track's pre-signed **`downloadUrl`** — the complete,
@@ -46,12 +60,20 @@ pub async fn cache_track(
     download_url: String,
     codec: String,
     cache: tauri::State<'_, OfflineCache>,
+    client: tauri::State<'_, SubsonicClient>,
 ) -> Result<CacheEntry, String> {
     let cache = cache.inner().clone();
+    let server = require_server(&client)?;
     tauri::async_runtime::spawn_blocking(move || {
-        cache.cache_track(track_id, download_url, codec, &move |p: CacheProgress| {
-            let _ = app.emit("offline-progress", p);
-        })
+        cache.cache_track(
+            &server,
+            track_id,
+            download_url,
+            codec,
+            &move |p: CacheProgress| {
+                let _ = app.emit("offline-progress", p);
+            },
+        )
     })
     .await
     .map_err(|e| e.to_string())?
@@ -66,9 +88,12 @@ pub fn cache_album(
     download_urls: Vec<String>,
     codecs: Vec<String>,
     cache: tauri::State<OfflineCache>,
+    client: tauri::State<SubsonicClient>,
 ) -> Result<(), String> {
     let emitter = app.clone();
+    let server = require_server(&client)?;
     cache.cache_album(
+        &server,
         track_ids,
         download_urls,
         codecs,
@@ -80,14 +105,21 @@ pub fn cache_album(
 
 /// Remove a cached track's offline copy.
 #[tauri::command]
-pub fn remove_offline(track_id: String, cache: tauri::State<OfflineCache>) -> Result<(), String> {
-    cache.remove(&track_id)
+pub fn remove_offline(
+    track_id: String,
+    cache: tauri::State<OfflineCache>,
+    client: tauri::State<SubsonicClient>,
+) -> Result<(), String> {
+    cache.remove(current_server(&client).as_deref(), &track_id)
 }
 
-/// List all cached entries.
+/// List the cached entries of the connected server (every server's when none is connected).
 #[tauri::command]
-pub fn offline_list(cache: tauri::State<OfflineCache>) -> Vec<CacheEntry> {
-    cache.list()
+pub fn offline_list(
+    cache: tauri::State<OfflineCache>,
+    client: tauri::State<SubsonicClient>,
+) -> Vec<CacheEntry> {
+    cache.list_for(current_server(&client).as_deref())
 }
 
 /// Return aggregate cache statistics.

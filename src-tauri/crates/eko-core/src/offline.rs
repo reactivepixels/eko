@@ -4,11 +4,13 @@
 //!
 //! This module downloads the *original* (untranscoded) bytes for a Subsonic track
 //! via the `download` endpoint and stores them as plain audio files in
-//! `<app-cache>/offline/<trackId>.<codec>` (for example `abc123.flac`). A JSON index at
+//! `<app-cache>/offline/<server hash>-<trackId>.<codec>` (for example `3fa9c01b2d-abc123.flac`). A JSON index at
 //! `<app-cache>/offline/index.json` records what is cached.
 //!
-//! The files are exactly the bytes the server sent, so any audio tool can open them and
-//! the extension is enough for symphonia to pick the right demuxer.
+//! The files are exactly the bytes the server sent, so any audio tool can open them. The
+//! extension comes from the server's own format label and is only a hint: symphonia probes
+//! the container itself. The server hash keeps two servers that happen to use the same track
+//! id from sharing a file.
 //!
 //! # Crash safety
 //!
@@ -66,7 +68,7 @@ pub const DEFAULT_CAP_BYTES: u64 = 5 * 1024 * 1024 * 1024;
 
 /// The on-disk format of the offline cache. Bump it to make the next launch wipe every
 /// cache written by an older build.
-const INDEX_VERSION: u32 = 2;
+const INDEX_VERSION: u32 = 3;
 
 /// Suffix of a download in progress. Renamed away on success, swept on init otherwise.
 const PART_SUFFIX: &str = ".part";
@@ -79,7 +81,12 @@ const PART_SUFFIX: &str = ".part";
 pub struct CacheEntry {
     /// Subsonic track ID.
     pub track_id: String,
-    /// The cached audio file, named `<trackId>.<codec>` (relative to the cache dir).
+    /// The server the track came from (`eko_net::urls::server_key`: its base URL). Track
+    /// ids are only unique per server, so an entry is identified by server and id together.
+    #[serde(default)]
+    pub server: String,
+    /// The cached audio file, named `<server hash>-<trackId>.<codec>` (relative to the
+    /// cache dir).
     pub file_name: String,
     /// Byte count of the cached audio file.
     pub bytes: u64,
@@ -268,13 +275,13 @@ impl OfflineCache {
     }
 
     /// Check whether a track is cached. Returns the `CacheEntry` if found.
-    pub fn get(&self, track_id: &str) -> Option<CacheEntry> {
+    pub fn get(&self, server: &str, track_id: &str) -> Option<CacheEntry> {
         let inner = self.inner.lock().unwrap();
         inner
             .index
             .entries
             .iter()
-            .find(|e| e.track_id == track_id)
+            .find(|e| is_entry(e, server, track_id))
             .cloned()
     }
 
@@ -284,18 +291,18 @@ impl OfflineCache {
     /// The file is opened and probed first. If the entry is partial, the file is missing or
     /// unreadable, or symphonia cannot make sense of it, the entry is evicted (index and
     /// file) and `None` comes back, so the caller streams the track instead.
-    pub fn play_path(&self, track_id: &str) -> Option<PathBuf> {
+    pub fn play_path(&self, server: &str, track_id: &str) -> Option<PathBuf> {
         let (path, codec) = {
             let inner = self.inner.lock().unwrap();
             let e = inner
                 .index
                 .entries
                 .iter()
-                .find(|e| e.track_id == track_id && !e.partial)?;
+                .find(|e| is_entry(e, server, track_id) && !e.partial)?;
             (inner.cache_dir.join(&e.file_name), e.codec.clone())
         };
         if !probes(&path, &codec) {
-            let _ = self.remove(track_id);
+            let _ = self.remove(Some(server), track_id);
             return None;
         }
         let mut inner = self.inner.lock().unwrap();
@@ -303,7 +310,7 @@ impl OfflineCache {
             .index
             .entries
             .iter_mut()
-            .find(|e| e.track_id == track_id)
+            .find(|e| is_entry(e, server, track_id))
         {
             e.last_played_at = now_secs();
         }
@@ -314,6 +321,19 @@ impl OfflineCache {
     /// Return all cached entries (for the "Offline" library view).
     pub fn list(&self) -> Vec<CacheEntry> {
         self.inner.lock().unwrap().index.entries.clone()
+    }
+
+    /// The entries of one server, or of every server when none is given (nothing connected).
+    pub fn list_for(&self, server: Option<&str>) -> Vec<CacheEntry> {
+        self.inner
+            .lock()
+            .unwrap()
+            .index
+            .entries
+            .iter()
+            .filter(|e| server.is_none_or(|s| e.server == s))
+            .cloned()
+            .collect()
     }
 
     /// Return aggregate statistics.
@@ -356,20 +376,18 @@ impl OfflineCache {
         flush_index_locked(&inner)
     }
 
-    /// Remove a cached track (both the file and the index entry).
-    pub fn remove(&self, track_id: &str) -> Result<(), String> {
+    /// Remove a cached track (both the file and the index entry). With no server given
+    /// (nothing connected), every server's copy of that id goes.
+    pub fn remove(&self, server: Option<&str>, track_id: &str) -> Result<(), String> {
         let mut inner = self.inner.lock().unwrap();
-        if let Some(pos) = inner
-            .index
-            .entries
-            .iter()
-            .position(|e| e.track_id == track_id)
-        {
-            let file_name = inner.index.entries[pos].file_name.clone();
-            inner.index.entries.remove(pos);
-            let path = inner.cache_dir.join(&file_name);
-            let _ = std::fs::remove_file(&path);
-        }
+        let cache_dir = inner.cache_dir.clone();
+        inner.index.entries.retain(|e| {
+            let hit = e.track_id == track_id && server.is_none_or(|s| e.server == s);
+            if hit {
+                let _ = std::fs::remove_file(cache_dir.join(&e.file_name));
+            }
+            !hit
+        });
         flush_index_locked(&inner)
     }
 
@@ -389,7 +407,7 @@ impl OfflineCache {
             .index
             .entries
             .iter()
-            .position(|e| e.track_id == entry.track_id)
+            .position(|e| is_entry(e, &entry.server, &entry.track_id))
         {
             inner.index.entries[pos] = entry;
         } else {
@@ -399,9 +417,9 @@ impl OfflineCache {
     }
 
     /// Mark a pending entry as partial (download not yet complete).
-    pub fn mark_partial(&self, track_id: &str, file_name: &str, codec: &str) {
+    pub fn mark_partial(&self, server: &str, track_id: &str, file_name: &str, codec: &str) {
         let mut inner = self.inner.lock().unwrap();
-        mark_partial_locked(&mut inner, track_id, file_name, codec);
+        mark_partial_locked(&mut inner, server, track_id, file_name, codec);
     }
 
     /// Clone the inner Arc for use in a background thread.
@@ -417,6 +435,11 @@ impl OfflineCache {
 
 // ── Eviction and partial rows ────────────────────────────────────────────────
 
+/// True when `e` is the cache entry for `track_id` on `server`.
+fn is_entry(e: &CacheEntry, server: &str, track_id: &str) -> bool {
+    e.track_id == track_id && e.server == server
+}
+
 fn cap_of(inner: &OfflineCacheInner) -> u64 {
     if inner.index.cap_bytes == 0 {
         DEFAULT_CAP_BYTES
@@ -428,7 +451,7 @@ fn cap_of(inner: &OfflineCacheInner) -> u64 {
 /// Evict least recently used complete entries (index and file) until `need_bytes` more would
 /// fit under the cap. "Used" is the later of `lastPlayedAt` and `cachedAt`, so a track that
 /// was never played counts from when it was cached and a fresh download is not first in line.
-/// `keep` names a track that must survive (the one that was just downloaded), and in-flight
+/// `keep` names a cache file that must survive (the one that was just downloaded), and in-flight
 /// (partial) rows are never touched. If everything else is gone and the cache is still over
 /// the cap (one file bigger than the cap), the kept file stays. The caller flushes the index.
 /// Returns the bytes freed.
@@ -441,7 +464,7 @@ fn evict_locked(inner: &mut OfflineCacheInner, need_bytes: u64, keep: Option<&st
     let mut order: Vec<usize> = (0..inner.index.entries.len())
         .filter(|&i| {
             let e = &inner.index.entries[i];
-            !e.partial && Some(e.track_id.as_str()) != keep
+            !e.partial && Some(e.file_name.as_str()) != keep
         })
         .collect();
     order.sort_by_key(|&i| {
@@ -458,11 +481,11 @@ fn evict_locked(inner: &mut OfflineCacheInner, need_bytes: u64, keep: Option<&st
         let e = &inner.index.entries[i];
         freed += e.bytes;
         still_over = still_over.saturating_sub(e.bytes);
-        doomed.push(e.track_id.clone());
+        doomed.push(e.file_name.clone());
     }
     let cache_dir = inner.cache_dir.clone();
     inner.index.entries.retain(|e| {
-        if doomed.contains(&e.track_id) {
+        if doomed.contains(&e.file_name) {
             let _ = std::fs::remove_file(cache_dir.join(&e.file_name));
             false
         } else {
@@ -474,15 +497,22 @@ fn evict_locked(inner: &mut OfflineCacheInner, need_bytes: u64, keep: Option<&st
 
 fn mark_partial_locked(
     inner: &mut OfflineCacheInner,
+    server: &str,
     track_id: &str,
     file_name: &str,
     codec: &str,
 ) {
-    if inner.index.entries.iter().any(|e| e.track_id == track_id) {
+    if inner
+        .index
+        .entries
+        .iter()
+        .any(|e| is_entry(e, server, track_id))
+    {
         return;
     }
     inner.index.entries.push(CacheEntry {
         track_id: track_id.to_string(),
+        server: server.to_string(),
         file_name: file_name.to_string(),
         bytes: 0,
         codec: codec.to_string(),
@@ -621,6 +651,7 @@ impl OfflineCache {
     /// on completion).
     pub fn cache_track(
         &self,
+        server: &str,
         track_id: String,
         download_url: String,
         codec: String,
@@ -629,7 +660,15 @@ impl OfflineCache {
         let track_id = track_id.trim().to_string();
         let inner = self.inner_arc();
         let cache_dir = self.cache_dir();
-        download_one(progress, &inner, &cache_dir, track_id, download_url, codec)
+        download_one(
+            progress,
+            &inner,
+            &cache_dir,
+            server,
+            track_id,
+            download_url,
+            codec,
+        )
     }
 
     /// Cache every track in an album (sequential, background thread). Returns immediately;
@@ -637,6 +676,7 @@ impl OfflineCache {
     /// rather than a borrowed callback.
     pub fn cache_album(
         &self,
+        server: &str,
         track_ids: Vec<String>,
         download_urls: Vec<String>,
         codecs: Vec<String>,
@@ -651,6 +691,7 @@ impl OfflineCache {
         let cache_dir = cache.cache_dir();
         let inner = cache.inner_arc();
         let progress2 = progress.clone();
+        let server = server.to_string();
         let ids = track_ids;
         let urls = download_urls;
         let cds = codecs;
@@ -661,7 +702,15 @@ impl OfflineCache {
                 // `error`), or its "downloading" mark and the album menu item stay stuck.
                 // A panic is caught for the same reason.
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    download_one(&*progress2, &inner, &cache_dir, id.clone(), url, codec)
+                    download_one(
+                        &*progress2,
+                        &inner,
+                        &cache_dir,
+                        &server,
+                        id.clone(),
+                        url,
+                        codec,
+                    )
                 }))
                 .unwrap_or_else(|_| Err("Download failed unexpectedly.".to_string()));
                 if let Err(message) = result {
@@ -746,9 +795,22 @@ fn sanitize_id(id: &str) -> String {
         .collect()
 }
 
-/// The cache file name for a track: `<trackId>.<codec>`, both made filename-safe. The
-/// codec doubles as the extension symphonia's probe uses as a hint.
-fn cache_file_name(track_id: &str, codec: &str) -> String {
+/// A short, stable tag for a server (FNV-1a over its base URL), used to keep two servers'
+/// files apart in the cache dir. Not a security boundary, only a namespace.
+fn server_tag(server: &str) -> String {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in server.trim_end_matches('/').bytes() {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    format!("{:010x}", h & 0xff_ffff_ffff)
+}
+
+/// The cache file name for a track: `<server tag>-<trackId>.<ext>`, all made filename-safe.
+/// `codec` is the server's own format label (`"flac"`, `"m4a"`); it only picks the extension.
+/// When there is none the extension is the neutral `audio`: symphonia probes the container
+/// itself, so an honest placeholder beats a wrong label.
+fn cache_file_name(server: &str, track_id: &str, codec: &str) -> String {
     let ext: String = codec
         .chars()
         .filter(|c| c.is_ascii_alphanumeric())
@@ -756,7 +818,20 @@ fn cache_file_name(track_id: &str, codec: &str) -> String {
         .collect::<String>()
         .to_ascii_lowercase();
     let ext = if ext.is_empty() { "audio" } else { &ext };
-    format!("{}.{ext}", sanitize_id(track_id))
+    format!("{}-{}.{ext}", server_tag(server), sanitize_id(track_id))
+}
+
+/// Downloads may only come from the configured server's origin, the same rule the `stream://`
+/// proxy applies. The URL arrives from the webview, so it is not trusted: without this check a
+/// compromised page could make the app fetch any address and write the response to disk.
+fn check_origin(server: &str, download_url: &str) -> Result<url::Origin, String> {
+    let allowed = url::Url::parse(server).map_err(|_| "No server is configured.".to_string())?;
+    let target = url::Url::parse(download_url)
+        .map_err(|_| "The download address is invalid.".to_string())?;
+    if target.origin() != allowed.origin() || !allowed.origin().is_tuple() {
+        return Err("The download address is not on the configured server.".to_string());
+    }
+    Ok(allowed.origin())
 }
 
 /// Download one track for either path (`cache_track` on the caller's thread, `cache_album`
@@ -770,11 +845,13 @@ fn download_one(
     progress: &ProgressFn,
     inner: &Arc<Mutex<OfflineCacheInner>>,
     cache_dir: &Path,
+    server: &str,
     track_id: String,
     download_url: String,
     codec: String,
 ) -> Result<CacheEntry, String> {
-    let file_name = cache_file_name(&track_id, &codec);
+    let origin = check_origin(server, &download_url)?;
+    let file_name = cache_file_name(server, &track_id, &codec);
 
     // Skip already-cached tracks, but say so. A skip MUST be a terminal event, not silence.
     //
@@ -789,7 +866,7 @@ fn download_one(
         g.index
             .entries
             .iter()
-            .find(|e| e.track_id == track_id && !e.partial)
+            .find(|e| is_entry(e, server, &track_id) && !e.partial)
             .cloned()
     };
     if let Some(entry) = existing {
@@ -809,30 +886,52 @@ fn download_one(
     {
         let mut g = inner.lock().unwrap();
         let reserve = (50u64 * 1024 * 1024).min(cap_of(&g) / 2);
-        evict_locked(&mut g, reserve, Some(&track_id));
+        evict_locked(&mut g, reserve, Some(&file_name));
     }
 
     // Mark as partial in the index so a crash or restart cleans it up.
-    mark_partial_locked(&mut inner.lock().unwrap(), &track_id, &file_name, &codec);
+    mark_partial_locked(
+        &mut inner.lock().unwrap(),
+        server,
+        &track_id,
+        &file_name,
+        &codec,
+    );
 
     let result = fetch_to_cache(
         progress,
         cache_dir,
+        origin,
         &track_id,
         &download_url,
         &file_name,
-        &codec,
     );
     match result {
-        Ok(entry) => {
+        Ok(bytes) => {
+            let entry = CacheEntry {
+                track_id: track_id.clone(),
+                server: server.to_string(),
+                file_name,
+                bytes,
+                codec,
+                cached_at: now_secs(),
+                last_played_at: 0,
+                partial: false,
+                transcoded: false,
+            };
             {
                 let mut g = inner.lock().unwrap();
-                match g.index.entries.iter().position(|e| e.track_id == track_id) {
+                match g
+                    .index
+                    .entries
+                    .iter()
+                    .position(|e| is_entry(e, server, &track_id))
+                {
                     Some(pos) => g.index.entries[pos] = entry.clone(),
                     None => g.index.entries.push(entry.clone()),
                 }
                 // The cap is enforced on every completed download, never the new file itself.
-                evict_locked(&mut g, 0, Some(&track_id));
+                evict_locked(&mut g, 0, Some(&entry.file_name));
                 let _ = flush_index_locked(&g);
             }
             progress(CacheProgress {
@@ -851,7 +950,7 @@ fn download_one(
             let before = g.index.entries.len();
             g.index
                 .entries
-                .retain(|e| !(e.track_id == track_id && e.partial));
+                .retain(|e| !(is_entry(e, server, &track_id) && e.partial));
             if g.index.entries.len() != before {
                 let _ = flush_index_locked(&g);
             }
@@ -861,15 +960,16 @@ fn download_one(
 }
 
 /// The network half of a download: GET the file and write it to `<file_name>.part`, then
-/// rename it into place. Every error is already safe to render (see [`scrub_urls`]).
+/// rename it into place, returning the byte count. Every error is already safe to render
+/// (see [`scrub_urls`]).
 fn fetch_to_cache(
     progress: &ProgressFn,
     cache_dir: &Path,
+    origin: url::Origin,
     track_id: &str,
     download_url: &str,
     file_name: &str,
-    codec: &str,
-) -> Result<CacheEntry, String> {
+) -> Result<u64, String> {
     use std::io::Read as _;
 
     let path = cache_dir.join(file_name);
@@ -884,9 +984,17 @@ fn fetch_to_cache(
 
     // Every `reqwest` error below goes through `safe_reqwest`: `download_url` is signed and
     // must never reach a rendered message.
+    // A redirect off the configured origin is not followed (it ends as a non-success status).
     let client = reqwest::blocking::Client::builder()
         .connect_timeout(Duration::from_secs(15))
         .timeout(Duration::from_secs(600))
+        .redirect(reqwest::redirect::Policy::custom(move |attempt| {
+            if attempt.url().origin() == origin && attempt.previous().len() < 10 {
+                attempt.follow()
+            } else {
+                attempt.stop()
+            }
+        }))
         .build()
         .map_err(safe_reqwest)?;
 
@@ -942,16 +1050,7 @@ fn fetch_to_cache(
         .finish()
         .map_err(|e| format!("Finalise error: {e}"))?;
 
-    Ok(CacheEntry {
-        track_id: track_id.to_string(),
-        file_name: file_name.to_string(),
-        bytes: writer.bytes_written,
-        codec: codec.to_string(),
-        cached_at: now_secs(),
-        last_played_at: 0,
-        partial: false,
-        transcoded: false,
-    })
+    Ok(writer.bytes_written)
 }
 
 // ── Unit tests ────────────────────────────────────────────────────────────────
@@ -959,6 +1058,9 @@ fn fetch_to_cache(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The server most tests cache for.
+    const SERVER: &str = "http://127.0.0.1:1";
 
     /// `init` appends `offline/` to the app cache dir itself. `init` only creates
     /// directories and reads the index, so this never touches the keychain.
@@ -1044,6 +1146,7 @@ mod tests {
         let mut index = Index::default();
         index.entries.push(CacheEntry {
             track_id: "so-1".into(),
+            server: SERVER.into(),
             file_name: "so-1.flac".into(),
             bytes: 10,
             codec: "flac".into(),
@@ -1069,6 +1172,7 @@ mod tests {
             &*progress,
             &inner,
             &cache_dir,
+            SERVER,
             "so-1".into(),
             "http://127.0.0.1:1/unreachable".into(),
             "flac".into(),
@@ -1101,6 +1205,7 @@ mod tests {
         let mut index = Index::default();
         index.entries.push(CacheEntry {
             track_id: "so-1".into(),
+            server: SERVER.into(),
             file_name: "so-1.flac".into(),
             bytes: 0,
             codec: "flac".into(),
@@ -1124,6 +1229,7 @@ mod tests {
             &*progress,
             &inner,
             &cache_dir,
+            SERVER,
             "so-1".into(),
             "http://127.0.0.1:1/unreachable".into(),
             "flac".into(),
@@ -1289,7 +1395,17 @@ mod tests {
 
     /// Write `bytes` through the cache writer and index them, as a finished download would.
     fn cache_bytes(cache: &OfflineCache, track_id: &str, codec: &str, bytes: &[u8]) -> CacheEntry {
-        let file_name = cache_file_name(track_id, codec);
+        cache_bytes_on(cache, SERVER, track_id, codec, bytes)
+    }
+
+    fn cache_bytes_on(
+        cache: &OfflineCache,
+        server: &str,
+        track_id: &str,
+        codec: &str,
+        bytes: &[u8],
+    ) -> CacheEntry {
+        let file_name = cache_file_name(server, track_id, codec);
         let mut writer = CacheFileWriter::create(&cache.cache_dir().join(&file_name)).unwrap();
         for chunk in bytes.chunks(10_000) {
             writer.write_chunk(chunk).unwrap();
@@ -1297,6 +1413,7 @@ mod tests {
         writer.finish().unwrap();
         let entry = CacheEntry {
             track_id: track_id.into(),
+            server: server.into(),
             file_name,
             bytes: writer.bytes_written,
             codec: codec.into(),
@@ -1321,8 +1438,10 @@ mod tests {
         let entry = cache_bytes(&cache, "so-1", "wav", &wav);
         assert_eq!(entry.bytes, wav.len() as u64);
 
-        let path = cache.play_path("so-1").expect("a good cached file plays");
-        assert_eq!(path, dir.path().join("offline").join("so-1.wav"));
+        let path = cache
+            .play_path(SERVER, "so-1")
+            .expect("a good cached file plays");
+        assert_eq!(path, dir.path().join("offline").join(&entry.file_name));
         let mut back = Vec::new();
         std::fs::File::open(&path)
             .unwrap()
@@ -1370,7 +1489,9 @@ mod tests {
         cache_bytes(&cache, "so-2", "wav", &wav);
         let again = OfflineCache::init(dir.path().to_path_buf());
         assert_eq!(again.list().len(), 1);
-        assert!(offline.join("so-2.wav").exists());
+        assert!(offline
+            .join(cache_file_name(SERVER, "so-2", "wav"))
+            .exists());
     }
 
     /// A file that is not audio is not played: `play_path` evicts the entry and its file.
@@ -1380,9 +1501,13 @@ mod tests {
         let cache = OfflineCache::init(dir.path().to_path_buf());
         cache_bytes(&cache, "so-1", "flac", &[0u8; 4096]);
 
-        assert!(cache.play_path("so-1").is_none());
-        assert!(cache.get("so-1").is_none());
-        assert!(!dir.path().join("offline").join("so-1.flac").exists());
+        assert!(cache.play_path(SERVER, "so-1").is_none());
+        assert!(cache.get(SERVER, "so-1").is_none());
+        assert!(!dir
+            .path()
+            .join("offline")
+            .join(cache_file_name(SERVER, "so-1", "flac"))
+            .exists());
     }
 
     #[test]
@@ -1392,15 +1517,23 @@ mod tests {
         let entry = cache_bytes(&cache, "so-1", "wav", &tiny_wav());
         std::fs::remove_file(cache.cache_dir().join(&entry.file_name)).unwrap();
 
-        assert!(cache.play_path("so-1").is_none());
-        assert!(cache.get("so-1").is_none());
+        assert!(cache.play_path(SERVER, "so-1").is_none());
+        assert!(cache.get(SERVER, "so-1").is_none());
     }
 
     #[test]
     fn cache_file_names_are_filename_safe() {
-        assert_eq!(cache_file_name("so-1", "FLAC"), "so-1.flac");
-        assert_eq!(cache_file_name("a/b..c", "audio/mpeg"), "a_b__c.audiompe");
-        assert_eq!(cache_file_name("x", ""), "x.audio");
+        let tag = server_tag(SERVER);
+        assert_eq!(
+            cache_file_name(SERVER, "so-1", "FLAC"),
+            format!("{tag}-so-1.flac")
+        );
+        assert_eq!(
+            cache_file_name(SERVER, "a/b..c", "audio/mpeg"),
+            format!("{tag}-a_b__c.audiompe")
+        );
+        // No format label: a neutral extension, never a guessed one.
+        assert_eq!(cache_file_name(SERVER, "x", ""), format!("{tag}-x.audio"));
     }
 
     // ── Failure handling and the size cap ───────────────────────────────────
@@ -1441,10 +1574,11 @@ mod tests {
     fn a_download_cut_short_reports_an_error_and_leaves_nothing_behind() {
         let dir = tempfile::tempdir().unwrap();
         let cache = OfflineCache::init(dir.path().to_path_buf());
-        let url = serve(vec![(1000, vec![7u8; 100])]);
+        let base = serve(vec![(1000, vec![7u8; 100])]);
+        let url = format!("{base}/dl");
         let (_, progress) = collect();
 
-        let result = cache.cache_track("so-1".into(), url, "wav".into(), &*progress);
+        let result = cache.cache_track(&base, "so-1".into(), url, "wav".into(), &*progress);
 
         assert!(result.is_err(), "a truncated body must be an error");
         assert!(cache.list().is_empty(), "no partial row may remain");
@@ -1467,6 +1601,7 @@ mod tests {
 
         cache
             .cache_album(
+                &base,
                 vec!["so-1".into(), "so-2".into()],
                 vec![format!("{base}/a"), format!("{base}/b")],
                 vec!["wav".into(), "wav".into()],
@@ -1517,11 +1652,12 @@ mod tests {
         // Room for two files, and the 50 MiB pre-download reserve must not apply to the cap
         // check after the fact.
         cache.set_cap(size * 2).unwrap();
-        let url = serve(vec![(wav.len(), wav.clone())]);
+        let base = serve(vec![(wav.len(), wav.clone())]);
+        let url = format!("{base}/dl");
         let (_, progress) = collect();
 
         cache
-            .cache_track("fresh".into(), url, "wav".into(), &*progress)
+            .cache_track(&base, "fresh".into(), url, "wav".into(), &*progress)
             .unwrap();
 
         let ids: Vec<String> = cache.list().into_iter().map(|e| e.track_id).collect();
@@ -1535,7 +1671,10 @@ mod tests {
             "the oldest goes: {ids:?}"
         );
         assert!(cache.stats().used_bytes <= size * 2);
-        assert!(!cache.cache_dir().join("old.wav").exists());
+        assert!(!cache
+            .cache_dir()
+            .join(cache_file_name(SERVER, "old", "wav"))
+            .exists());
     }
 
     /// Lowering the cap frees space immediately.
@@ -1553,5 +1692,105 @@ mod tests {
 
         assert_eq!(cache.stats().track_count, 1);
         assert!(cache.stats().used_bytes <= size);
+    }
+
+    /// Track ids are only unique per server. The same id on two servers is two entries with
+    /// two files, and each server only ever finds its own.
+    #[test]
+    fn the_same_track_id_on_two_servers_is_two_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = OfflineCache::init(dir.path().to_path_buf());
+        let wav = tiny_wav();
+        let a = cache_bytes_on(&cache, "https://a.example.com", "123", "wav", &wav);
+        let b = cache_bytes_on(&cache, "https://b.example.com", "123", "wav", &wav);
+        assert_ne!(a.file_name, b.file_name);
+
+        let path = cache.play_path("https://a.example.com", "123").unwrap();
+        assert_eq!(path, cache.cache_dir().join(&a.file_name));
+        assert!(cache.play_path("https://c.example.com", "123").is_none());
+
+        // Removing one server's copy leaves the other playable.
+        cache.remove(Some("https://a.example.com"), "123").unwrap();
+        assert!(cache.play_path("https://a.example.com", "123").is_none());
+        assert!(cache.play_path("https://b.example.com", "123").is_some());
+        assert_eq!(cache.list_for(Some("https://b.example.com")).len(), 1);
+    }
+
+    /// An index from the previous format (version 2, no server on its entries) is wiped
+    /// rather than guessed at.
+    #[test]
+    fn a_version_two_index_is_wiped() {
+        let dir = tempfile::tempdir().unwrap();
+        let offline = dir.path().join("offline");
+        std::fs::create_dir_all(&offline).unwrap();
+        std::fs::write(
+            offline.join("index.json"),
+            r#"{"version":2,"capBytes":0,"entries":[{"trackId":"so-1","fileName":"so-1.wav","bytes":3,"codec":"wav","cachedAt":1,"lastPlayedAt":0}]}"#,
+        )
+        .unwrap();
+        std::fs::write(offline.join("so-1.wav"), b"old").unwrap();
+
+        let cache = OfflineCache::init(dir.path().to_path_buf());
+
+        assert!(cache.list().is_empty());
+        assert!(!offline.join("so-1.wav").exists());
+    }
+
+    /// Downloads are only allowed from the configured server's own origin. The URL comes
+    /// from the webview, so anything else is refused before a request is made.
+    #[test]
+    fn a_download_off_the_configured_origin_is_refused() {
+        let server = "https://music.example.com/navidrome/";
+        assert!(check_origin(server, "https://music.example.com/rest/download?id=1").is_ok());
+        for bad in [
+            "https://evil.example.net/rest/download?id=1",
+            "http://music.example.com/rest/download?id=1",
+            "https://music.example.com:8443/rest/download?id=1",
+            "https://music.example.com.evil.net/rest/download",
+            "http://192.168.1.1/admin",
+            "file:///etc/passwd",
+            "not a url",
+        ] {
+            assert!(check_origin(server, bad).is_err(), "{bad}");
+        }
+        assert!(check_origin("", "https://music.example.com/x").is_err());
+
+        // Through the real entry points: refused, nothing written, nothing indexed.
+        let dir = tempfile::tempdir().unwrap();
+        let cache = OfflineCache::init(dir.path().to_path_buf());
+        let (_, progress) = collect();
+        let result = cache.cache_track(
+            server,
+            "so-1".into(),
+            "http://127.0.0.1:1/steal".into(),
+            "wav".into(),
+            &*progress,
+        );
+        assert!(result.is_err());
+        assert!(cache.list().is_empty());
+    }
+
+    /// An album with a URL off the server ends that id in an error event.
+    #[test]
+    fn an_album_url_off_the_configured_origin_ends_in_an_error_event() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = OfflineCache::init(dir.path().to_path_buf());
+        let (seen, progress) = collect();
+        cache
+            .cache_album(
+                "https://music.example.com",
+                vec!["so-1".into()],
+                vec!["http://127.0.0.1:1/steal".into()],
+                vec!["wav".into()],
+                progress,
+            )
+            .unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while seen.lock().unwrap().is_empty() && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let events = seen.lock().unwrap();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].status, "error");
     }
 }

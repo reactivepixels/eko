@@ -17,6 +17,8 @@ import type { DownloadUrl } from "../types";
 
 export interface CacheEntry {
   trackId: string;
+  /** The server the track was cached from (its base URL). */
+  server?: string;
   fileName: string;
   /** Byte count of the cached audio file. */
   bytes: number;
