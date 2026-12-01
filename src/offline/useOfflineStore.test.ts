@@ -29,7 +29,7 @@ const DOWNLOAD_URL = "https://music.example.com/rest/download?id=so-1" as Downlo
 function entry(trackId: string): CacheEntry {
   return {
     trackId,
-    fileName: `${trackId}.enc`,
+    fileName: `${trackId}.flac`,
     bytes: 1024,
     codec: "flac",
     cachedAt: 1,

@@ -78,7 +78,7 @@ function localTrack(overrides: Partial<Track> = {}): Track {
 function cached(trackId: string, partial = false): CacheEntry {
   return {
     trackId,
-    fileName: `${trackId}.enc`,
+    fileName: `${trackId}.flac`,
     bytes: 1024,
     codec: "flac",
     cachedAt: 1,
@@ -154,11 +154,15 @@ describe("offlineTrackMenuItems", () => {
     expect(cacheTrack).not.toHaveBeenCalledWith("so-1", STREAM_URL, expect.anything());
   });
 
-  it("derives the codec label from the track's MIME type, defaulting to mp3", () => {
+  it("derives the codec label from the track's MIME type and never guesses mp3", () => {
     onlyAction(offlineTrackMenuItems(serverTrack({ mime: "audio/mpeg" }))).onSelect();
     expect(cacheTrack).toHaveBeenLastCalledWith("so-1", DOWNLOAD_URL, "mp3");
+    onlyAction(offlineTrackMenuItems(serverTrack({ mime: "audio/x-flac" }))).onSelect();
+    expect(cacheTrack).toHaveBeenLastCalledWith("so-1", DOWNLOAD_URL, "flac");
+    onlyAction(offlineTrackMenuItems(serverTrack({ mime: "audio/aiff" }))).onSelect();
+    expect(cacheTrack).toHaveBeenLastCalledWith("so-1", DOWNLOAD_URL, "aiff");
     onlyAction(offlineTrackMenuItems(serverTrack({ mime: undefined }))).onSelect();
-    expect(cacheTrack).toHaveBeenLastCalledWith("so-1", DOWNLOAD_URL, "mp3");
+    expect(cacheTrack).toHaveBeenLastCalledWith("so-1", DOWNLOAD_URL, "");
   });
 
   it('offers "Remove download" once the track is cached', () => {
@@ -329,7 +333,7 @@ describe("offlineAlbumMenuItems — assembling the album's track list", () => {
     expect(cacheAlbum).not.toHaveBeenCalled();
   });
 
-  it("falls back to the content type, then mp3, when the server sends no suffix", async () => {
+  it("falls back to the content type, then an empty label, when the server sends no suffix", async () => {
     getAlbum.mockResolvedValue({
       album: { id: "al-1" },
       songs: [
@@ -338,7 +342,7 @@ describe("offlineAlbumMenuItems — assembling the album's track list", () => {
       ],
     });
     await selectAlbumItem();
-    expect((cacheAlbum.mock.calls[0] as unknown[][])[2]).toEqual(["mp3", "mp3"]);
+    expect((cacheAlbum.mock.calls[0] as unknown[][])[2]).toEqual(["mp3", ""]);
   });
 
   it("logs a failed fetch and does not queue anything — there is no toast surface", async () => {

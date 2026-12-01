@@ -72,14 +72,12 @@ mockito = "1"
 # built once, with the union of everyone's features. `crates/eko-tauri` depends
 # on a featureless `keyring = "3"` and its shipped binary links the mock; but a
 # `cargo test` from `src-tauri/` (the project gate, and `ci.yml`) builds this
-# crate too, so the single `keyring` rlib that `eko-core`'s offline
-# paths link is now the **real** login keychain. Gate and ship no longer
-# agree, and the gate can no longer detect the mock. That is latent today only
-# because the offline tests inject deterministic keys and never reach
-# `keyring::Entry`. Before you write a test that *does* reach it: on a developer
-# machine it will read and write the real login keychain, and in CI it can raise
-# an auth prompt or fail on a locked keyring. The real fix is for `eko-tauri` and
-# `eko-core` to enable a backend too: a migration decision, not something to
+# crate too, so the single `keyring` rlib that `eko-tauri` links is now the
+# **real** login keychain. Gate and ship no longer agree, and the gate can no
+# longer detect the mock. Before you write a test that reaches `keyring::Entry`:
+# on a developer machine it will read and write the real login keychain, and in
+# CI it can raise an auth prompt or fail on a locked keyring. The real fix is for
+# `eko-tauri` to enable a backend too: a migration decision, not something to
 # paper over from here.
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { version = "3", features = ["apple-native"] }

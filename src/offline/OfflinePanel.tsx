@@ -2,10 +2,8 @@
  * Offline playback UI.
  *
  * Exports:
- *   - `OfflineBadge`: cloud/tick icon on a track that is cached.
  *   - `OfflineView`: the "Offline" library section: cached list + cache cap.
  *   - `OfflinePanel`: sidebar summary card.
- *   - `DownloadProgressBar`: floating per-track download progress.
  *
  * The *actions* that fill this cache are context-menu items, not components. See
  * `offlineMenu.ts`. An `OfflineAction` button used to live here; it had no call site, and
@@ -15,61 +13,15 @@
  */
 
 import { useEffect, useState } from "react";
-import { useOfflineStore, useIsDownloading, isOffline } from "./useOfflineStore";
-
-// ── OfflineBadge ─────────────────────────────────────────────────────────────
-
-/** Small icon shown on a cached track row. */
-export function OfflineBadge({
-  trackId,
-  className = "",
-}: {
-  trackId?: string;
-  className?: string;
-}) {
-  const entries = useOfflineStore((s) => s.entries);
-  const downloading = useIsDownloading(trackId);
-  const cached = isOffline(entries, trackId);
-
-  if (!trackId) return null;
-  if (downloading) {
-    return (
-      <span className={`offline-badge offline-badge--loading ${className}`} title="Downloading…">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <circle cx="12" cy="12" r="10" strokeDasharray="31.4" strokeDashoffset="10">
-            <animateTransform
-              attributeName="transform"
-              type="rotate"
-              from="0 12 12"
-              to="360 12 12"
-              dur="1s"
-              repeatCount="indefinite"
-            />
-          </circle>
-        </svg>
-      </span>
-    );
-  }
-  if (cached) {
-    return (
-      <span
-        className={`offline-badge offline-badge--cached ${className}`}
-        title="Available offline"
-      >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <path d="M5 12.5l4.5 4.5L19 7" />
-        </svg>
-      </span>
-    );
-  }
-  return null;
-}
+import { useOfflineStore } from "./useOfflineStore";
 
 // ── OfflineView (library section) ─────────────────────────────────────────────
 
 /** Full "Offline" section: lists cached tracks + allows removal. */
 export function OfflineView() {
-  const entries = useOfflineStore((s) => s.entries);
+  const allEntries = useOfflineStore((s) => s.entries);
+  // A download still in flight has a placeholder row with no bytes: not a cached track yet.
+  const entries = allEntries.filter((e) => !e.partial);
   const stats = useOfflineStore((s) => s.stats);
   const { load, removeOffline, setCacheLimit } = useOfflineStore();
   const [capInput, setCapInput] = useState("");
@@ -173,7 +125,7 @@ export function OfflineView() {
             <div key={e.trackId} className="trow offline-trow">
               <span className="tt">{e.trackId}</span>
               <span className="du">
-                {e.codec.toUpperCase()} · {formatBytes(e.bytes)}
+                {e.codec ? e.codec.toUpperCase() : "Audio"} · {formatBytes(e.bytes)}
               </span>
               <button
                 className="offline-remove-btn"
@@ -213,35 +165,6 @@ export function OfflinePanel() {
       <div className="offline-usage-bar">
         <div className="offline-usage-bar__fill" style={{ width: `${pct}%` }} />
       </div>
-    </div>
-  );
-}
-
-// ── DownloadProgress (floating indicator) ────────────────────────────────────
-
-/** Shows per-track download progress when downloads are active. */
-export function DownloadProgressBar() {
-  const progress = useOfflineStore((s) => s.progress);
-  const active = Object.values(progress).filter((p) => p.status === "downloading");
-  if (active.length === 0) return null;
-
-  return (
-    <div className="download-progress-bar">
-      {active.map((p) => {
-        const pct = p.bytesTotal > 0 ? Math.round((p.bytesDownloaded / p.bytesTotal) * 100) : null;
-        return (
-          <div key={p.trackId} className="download-progress-bar__item">
-            <span className="download-progress-bar__label">
-              {pct != null ? `${pct}%` : "Downloading…"}
-            </span>
-            {pct != null && (
-              <div className="download-progress-bar__track">
-                <div className="download-progress-bar__fill" style={{ width: `${pct}%` }} />
-              </div>
-            )}
-          </div>
-        );
-      })}
     </div>
   );
 }

@@ -36,8 +36,9 @@
 //! # Format version
 //!
 //! The index carries a `version`. An index with no version, or an older one, belongs to a
-//! previous cache format (the removed AES-encrypted one, whose key never survived a
-//! restart). On init such a cache is wiped: its files could never be decrypted again.
+//! previous cache format: the removed AES-encrypted one (its key never survived a restart),
+//! or a plain-file cache from before entries carried their server. On init such a cache is
+//! wiped.
 //!
 //! # Eviction
 //!

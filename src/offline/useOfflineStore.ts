@@ -92,15 +92,6 @@ export function isOffline(entries: CacheEntry[], trackId: string | undefined): b
   return entries.some((e) => e.trackId === trackId && !e.partial);
 }
 
-/** Return the CacheEntry for a trackId, or undefined. */
-export function offlineEntry(
-  entries: CacheEntry[],
-  trackId: string | undefined,
-): CacheEntry | undefined {
-  if (!trackId) return undefined;
-  return entries.find((e) => e.trackId === trackId && !e.partial);
-}
-
 // ── Store ─────────────────────────────────────────────────────────────────────
 
 let listenerAttached = false;
@@ -210,12 +201,3 @@ export const useOfflineStore = create<OfflineState>((set, get) => ({
     });
   },
 }));
-
-/** True while any track download is in progress. */
-export function useIsDownloading(trackId?: string): boolean {
-  return useOfflineStore((s) =>
-    trackId
-      ? s.progress[trackId]?.status === "downloading"
-      : Object.values(s.progress).some((p) => p.status === "downloading"),
-  );
-}
