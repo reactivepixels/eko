@@ -34,18 +34,27 @@ use tauri::Emitter;
 /// `codec` is a short label like `"flac"` or `"mp3"`.
 ///
 /// Progress events (`offline-progress`) are emitted to the main window.
+///
+/// The command is `async` and runs the download on a blocking thread. A plain command runs
+/// on the main thread in Tauri 2, and the download can take minutes: menus, window drags
+/// and every other IPC call would queue behind it, and the progress events would only be
+/// delivered once it returned.
 #[tauri::command]
-pub fn cache_track(
+pub async fn cache_track(
     app: tauri::AppHandle,
     track_id: String,
     download_url: String,
     codec: String,
-    cache: tauri::State<OfflineCache>,
+    cache: tauri::State<'_, OfflineCache>,
 ) -> Result<CacheEntry, String> {
-    let emitter = app.clone();
-    cache.cache_track(track_id, download_url, codec, &move |p: CacheProgress| {
-        let _ = emitter.emit("offline-progress", p);
+    let cache = cache.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        cache.cache_track(track_id, download_url, codec, &move |p: CacheProgress| {
+            let _ = app.emit("offline-progress", p);
+        })
     })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Cache every track in an album (sequential, background thread). Returns immediately;

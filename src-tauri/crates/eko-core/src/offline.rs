@@ -211,7 +211,9 @@ impl Drop for CacheFileWriter {
 
 // ── Shared state managed by Tauri ────────────────────────────────────────────
 
-/// The offline-cache manager, registered as Tauri managed state.
+/// The offline-cache manager, registered as Tauri managed state. Cloning shares the same
+/// index (it is a handle), which lets a command move the cache onto a blocking thread.
+#[derive(Clone)]
 pub struct OfflineCache {
     inner: Arc<Mutex<OfflineCacheInner>>,
 }
