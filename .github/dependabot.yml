@@ -1,0 +1,10 @@
+# Keeps the GitHub Actions used by the workflows up to date.
+# npm and cargo updates are batched weekly by hand, so they are not listed here.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci

@@ -27,6 +27,8 @@ concurrency:
 
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 
 jobs:
   release:
@@ -163,6 +165,23 @@ jobs:
           echo "tarball=$TARBALL" >> "$GITHUB_OUTPUT"
           echo "Built latest.json for ${GITHUB_REF_NAME}:"; cat latest.json
 
+      # A SHA-256 checksum next to the DMG, and a signed build-provenance attestation
+      # so anyone can check the download came from this workflow:
+      #   gh attestation verify EKO_<ver>_universal.dmg -R reactivepixels/eko
+      - name: Checksum the DMG
+        id: sum
+        run: |
+          set -euo pipefail
+          DMG="${{ steps.dmg.outputs.path }}"
+          (cd "$(dirname "$DMG")" && shasum -a 256 "$(basename "$DMG")") > "$DMG.sha256"
+          cat "$DMG.sha256"
+          echo "path=$DMG.sha256" >> "$GITHUB_OUTPUT"
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: ${{ steps.dmg.outputs.path }}
+
       - name: Publish the DMG to this repo's Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -180,7 +199,7 @@ jobs:
           if ! gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
             gh release create "$TAG" -R "$REPO" --title "EKO $TAG" --notes "$NOTES"
           fi
-          gh release upload "$TAG" "${{ steps.dmg.outputs.path }}" -R "$REPO" --clobber
+          gh release upload "$TAG" "${{ steps.dmg.outputs.path }}" "${{ steps.sum.outputs.path }}" -R "$REPO" --clobber
           echo "Published DMG for $TAG to $REPO"
           # Updater: publish the signed universal tarball + latest.json so the in-app
           # auto-updater (endpoint …/releases/latest/download/latest.json) can find them.
