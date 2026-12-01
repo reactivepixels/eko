@@ -15,7 +15,6 @@ triple_buffer.workspace = true
 lofty.workspace = true
 base64 = "0.22"
 image = { version = "0.25", default-features = false, features = ["bmp", "png", "jpeg", "webp"] }
-zip = { version = "2", default-features = false, features = ["deflate"] }
 reqwest = { version = "0.12", features = ["blocking"] }
 url = "2"
 
