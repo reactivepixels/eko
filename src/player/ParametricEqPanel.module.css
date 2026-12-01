@@ -1,0 +1,542 @@
+/* ============================================================
+   PARAMETRIC EQ PANEL: CSS Module.
+
+   Material is the SHARED neumorphic chrome contract (--bg / --in /
+   --out-sm / --bevel / --ink / --accent / --mono …) that every theme
+   defines and swaps for light/dark. So this panel adapts to ANY skin
+   (Porcelain/Studio/Aether) with no per-theme or per-mode rules:
+   it inherits the active skin's surface, recess, lift, ink and accent.
+   (Previously hardcoded to Studio's --st- / --sl- token namespaces, which
+   made it render Studio's cream pills + warm-brown active tab everywhere.)
+   ============================================================ */
+
+/* ---- panel shell ---- */
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  position: relative;
+}
+
+/* ---- mode bar (Graphic ↔ Parametric), kit .seg: recessed track + raised active pill ---- */
+.modeBar {
+  display: flex;
+  align-items: center;
+}
+
+.modeSeg {
+  display: flex;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--bg);
+  box-shadow: var(--in);
+}
+
+.modeBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  cursor: pointer;
+  background: transparent;
+  padding: 7px 14px;
+  border-radius: 999px;
+  font: 8.5px/1 var(--mono);
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  color: var(--ink-2);
+  transition:
+    color 0.15s,
+    background 0.15s,
+    box-shadow 0.15s;
+}
+
+.modeBtnOn {
+  color: var(--ink);
+  background: var(--bg);
+  box-shadow: var(--out-sm), var(--bevel);
+}
+
+/* ---- top controls row ---- */
+.topRow {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+/* ---- enable slide-switch ---- */
+.enableWrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.slide {
+  position: relative;
+  width: 48px;
+  height: 25px;
+  border-radius: 14px;
+  cursor: pointer;
+  overflow: hidden;
+  background: var(--bg);
+  box-shadow: var(--in);
+  flex: 0 0 auto;
+}
+
+.slideFill {
+  position: absolute;
+  inset: 3px;
+  border-radius: 11px;
+  opacity: 0;
+  transition: opacity 0.22s;
+  background: linear-gradient(180deg, var(--accent-2), var(--accent));
+  box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.35);
+}
+
+.slideOn .slideFill {
+  opacity: 1;
+}
+
+.slideNub {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  z-index: 2;
+  background: var(--bg2);
+  box-shadow: var(--out-sm), var(--bevel);
+  transition: left 0.26s cubic-bezier(0.5, 1.5, 0.45, 1);
+}
+
+.slideOn .slideNub {
+  left: 26px;
+}
+
+/* ---- preamp ---- */
+.preampWrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ---- shared field label ---- */
+.fieldLabel {
+  font: 8.5px/1 var(--mono);
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  flex: 0 0 auto;
+}
+
+.unit {
+  font: 8.5px/1 var(--mono);
+  letter-spacing: 1px;
+  color: var(--ink-3);
+  flex: 0 0 auto;
+}
+
+/* ---- number input (recessed) ---- */
+.numInput {
+  width: 60px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  font: 10px/1 var(--mono);
+  letter-spacing: 0.5px;
+  color: var(--ink);
+  background: var(--bg);
+  box-shadow: var(--in);
+  cursor: ns-resize;
+  touch-action: none;
+  -moz-appearance: textfield;
+  text-align: right;
+}
+
+.numInput::-webkit-inner-spin-button,
+.numInput::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+}
+
+.numInput:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* ---- preset picker (raised pill) ---- */
+.presetWrap {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.presetBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: 8.5px/1 var(--mono);
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--ink-2);
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  background: var(--bg);
+  box-shadow: var(--out-sm), var(--bevel);
+}
+
+.presetBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.presetCaret {
+  font-size: 8px;
+  color: var(--accent);
+}
+
+.presetBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+}
+
+.presetMenu {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: 41;
+  min-width: 150px;
+  padding: 5px;
+  border-radius: 12px;
+  background: var(--bg2);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  box-shadow: var(--out);
+}
+
+.presetMi {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  cursor: pointer;
+  background: transparent;
+  color: var(--ink);
+  font: 9px/1 var(--mono);
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  padding: 9px 11px;
+  border-radius: 8px;
+  transition:
+    background 0.1s,
+    color 0.1s;
+}
+
+.presetMi:hover {
+  background: var(--hover);
+}
+
+/* ---- AutoEQ import buttons (raised pill) ---- */
+.importWrap {
+  display: flex;
+  gap: 6px;
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+.importBtn {
+  font: 8.5px/1 var(--mono);
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--ink-2);
+  padding: 8px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  border: 0;
+  background: var(--bg);
+  box-shadow: var(--out-sm), var(--bevel);
+  transition: color 0.15s;
+}
+
+.importBtn:hover {
+  color: var(--ink);
+}
+
+.importBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* ---- import error ---- */
+.importError {
+  font: 9px/1.4 var(--mono);
+  letter-spacing: 0.5px;
+  color: #c44;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(200, 60, 60, 0.07);
+}
+
+/* ---- frequency-response curve (recessed screen) ---- */
+.curveWrap {
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--bg);
+  box-shadow: var(--in);
+  padding: 10px 12px 4px;
+}
+
+.curveSvg {
+  display: block;
+  width: 100%;
+  height: 72px;
+  color: var(--ink-3);
+}
+
+.curveAxis {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 2px;
+  margin-top: 2px;
+  font: 7.5px/1 var(--mono);
+  letter-spacing: 0.5px;
+  color: var(--ink-3);
+}
+
+/* ---- band list ---- */
+.bandList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.emptyBands {
+  font: 9px/1.5 var(--mono);
+  letter-spacing: 0.8px;
+  color: var(--ink-3);
+  text-align: center;
+  padding: 16px 0;
+}
+
+/* one band row (raised card) */
+.bandRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--bg);
+  box-shadow: var(--out-sm), var(--bevel);
+  flex-wrap: wrap;
+}
+
+.bandRowOff {
+  opacity: 0.45;
+}
+
+/* enable/disable toggle */
+.bandToggle {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font-size: 11px;
+  color: var(--ink-3);
+  padding: 0;
+  line-height: 1;
+  flex: 0 0 auto;
+  transition: color 0.15s;
+}
+
+.bandToggleOn {
+  color: var(--accent);
+}
+
+.bandToggle:disabled {
+  cursor: not-allowed;
+}
+
+/* filter type <select> (recessed) */
+.typeSelect {
+  border: 0;
+  border-radius: 8px;
+  padding: 5px 8px;
+  font: 8.5px/1 var(--mono);
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--ink);
+  background: var(--bg);
+  box-shadow: var(--in);
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+
+.typeSelect:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* field group (label + input + unit) */
+.fieldGroup {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
+/* invisible spacer to keep layout stable when Gain is hidden */
+.fieldGroupSpacer {
+  flex: 0 0 90px;
+}
+
+/* remove band × button */
+.removeBand {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+  color: var(--ink-3);
+  margin-left: auto;
+  padding: 0 2px;
+  transition: color 0.15s;
+  flex: 0 0 auto;
+}
+
+.removeBand:hover {
+  color: #c44;
+}
+
+.removeBand:disabled {
+  cursor: not-allowed;
+}
+
+/* add filter button */
+.addBand {
+  border: 0;
+  cursor: pointer;
+  background: transparent;
+  font: 8.5px/1 var(--mono);
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--accent);
+  padding: 10px 0;
+  text-align: center;
+  transition: opacity 0.15s;
+}
+
+.addBand:hover {
+  opacity: 0.75;
+}
+
+/* ---- AutoEQ paste dialog ---- */
+.pasteOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: rgba(0, 0, 0, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pasteDialog {
+  width: min(540px, 90vw);
+  border-radius: 20px;
+  background: var(--bg2);
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: var(--lift);
+}
+
+.pasteHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.pasteTitle {
+  font: 9px/1 var(--mono);
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+
+.pasteClose {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font-size: 18px;
+  color: var(--ink-3);
+  line-height: 1;
+  padding: 0;
+  transition: color 0.15s;
+}
+
+.pasteClose:hover {
+  color: var(--ink);
+}
+
+.pasteArea {
+  border: 0;
+  border-radius: 12px;
+  padding: 12px;
+  font: 11px/1.5 var(--mono);
+  color: var(--ink);
+  background: var(--bg);
+  box-shadow: var(--in);
+  resize: vertical;
+  outline: none;
+  min-height: 160px;
+}
+
+.pasteActions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.pasteCancelBtn {
+  border: 0;
+  cursor: pointer;
+  background: transparent;
+  font: 8.5px/1 var(--mono);
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--ink-2);
+  padding: 10px 16px;
+  border-radius: 999px;
+  transition: color 0.15s;
+}
+
+.pasteCancelBtn:hover {
+  color: var(--ink);
+}
+
+.pasteImportBtn {
+  border: 0;
+  cursor: pointer;
+  font: 8.5px/1 var(--mono);
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: #fff;
+  padding: 10px 20px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--accent-2), var(--accent));
+  box-shadow: var(--out-sm);
+  transition: opacity 0.15s;
+}
+
+.pasteImportBtn:hover {
+  opacity: 0.9;
+}
+
+.pasteImportBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

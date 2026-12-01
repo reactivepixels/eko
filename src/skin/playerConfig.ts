@@ -18,11 +18,11 @@ export interface PlayerConfig {
   version: number;
   /** Seed preset id (e.g. "porcelain" | "studio" | "aether"); per-slot overrides win over it. */
   preset?: string;
-  /** Per-slot variant overrides. A slot absent here falls back to the preset, then a free default. */
+  /** Per-slot variant overrides. A slot absent here falls back to the preset, then the default. */
   variants: Partial<Record<Role, string>>;
 }
 
-/** The free default: the Porcelain preset, no overrides. Always valid, always available. */
+/** The default: the Porcelain preset, no overrides. Always valid, always available. */
 export function defaultPlayerConfig(): PlayerConfig {
   return { version: CONFIG_VERSION, preset: "porcelain", variants: {} };
 }

@@ -5,4 +5,4 @@ contact_links:
     about: Ask questions, share setups, and discuss ideas in Discussions.
   - name: Security issue
     url: https://github.com/reactivepixels/eko/security/policy
-    about: Please report vulnerabilities privately — see our Security Policy.
+    about: Please report vulnerabilities privately through the Security Policy.

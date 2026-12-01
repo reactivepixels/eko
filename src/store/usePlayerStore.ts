@@ -208,8 +208,8 @@ interface PlayerState {
   preamp: number; // dB
   gains: number[]; // dB, length EQ_BAND_COUNT
   presetName: string | null; // name of the applied preset, or null once edited ("Custom")
-  // Parametric EQ (Pro feature)
-  eqMode: EqMode; // "graphic" (free/default) | "parametric" (Pro)
+  // Parametric EQ
+  eqMode: EqMode; // "graphic" (default) | "parametric"
   paramEqEnabled: boolean;
   paramEqPreamp: number; // dB
   paramEqBands: ParamBand[];
@@ -266,7 +266,7 @@ interface PlayerState {
   setBandGain: (index: number, db: number) => void;
   setAllGains: (gains: number[]) => void;
   applyPreset: (preset: EqPreset) => void;
-  // Parametric EQ (Pro)
+  // Parametric EQ
   setEqMode: (mode: EqMode) => void;
   setParamEqEnabled: (on: boolean) => void;
   setParamEqPreamp: (db: number) => void;

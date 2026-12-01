@@ -1,5 +1,5 @@
 /**
- * Porcelain component variants — the free, default per-slot presentations, extracted verbatim
+ * Porcelain component variants: the default per-slot presentations, extracted verbatim
  * from DeckView/TransportBar so a Porcelain-preset render through the generic Shell is identical
  * to today. Each variant consumes its slot's headless hook and renders the existing neu.css
  * control classes (token-skinned by whatever palette is active). Components only — the

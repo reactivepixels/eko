@@ -3,10 +3,7 @@ name = "eko-core"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
-description = "EKO's bit-perfect audio engine — decode, output, DSP, spectrum."
-
-[features]
-pro = ["dep:ed25519-dalek", "dep:rand", "dep:aes-gcm", "dep:keyring"]
+description = "EKO's bit-perfect audio engine: decode, output, DSP, spectrum."
 
 [dependencies]
 serde.workspace = true
@@ -21,13 +18,7 @@ image = { version = "0.25", default-features = false, features = ["bmp", "png", 
 zip = { version = "2", default-features = false, features = ["deflate"] }
 reqwest = { version = "0.12", features = ["blocking"] }
 url = "2"
-ed25519-dalek = { version = "2", features = ["rand_core"], optional = true }
-rand = { version = "0.8", optional = true }
-aes-gcm = { version = "0.10", optional = true }
-# Keychain — holds the offline cache's AES key + base nonce (Pro only).
-keyring = { version = "3", optional = true }
 
-# ── Pro-only examples (use ed25519-dalek / rand / license module) ─────────────
 [dev-dependencies]
 tempfile = "3"
 

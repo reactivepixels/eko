@@ -19,17 +19,6 @@ pub fn engine_play_url(url: String, engine: tauri::State<Engine>) -> EngineStatu
     engine.play_url(url)
 }
 
-/// Play a cached offline track by Subsonic track ID (Pro only).
-#[cfg(feature = "pro")]
-#[tauri::command]
-pub fn engine_play_cached(
-    track_id: String,
-    plain_len: u64,
-    engine: tauri::State<Engine>,
-) -> EngineStatus {
-    engine.play_cached(track_id, plain_len)
-}
-
 /// List available output devices (DACs) by name.
 #[tauri::command]
 pub fn engine_list_devices() -> Vec<String> {
@@ -78,70 +67,33 @@ pub fn engine_set_eq_mode(mode: EqMode, engine: tauri::State<Engine>) {
     engine.set_eq_mode(mode)
 }
 
-/// Set the parametric EQ configuration (Pro only).
-///
-/// The Pro gate (defense-in-depth) stays here rather than in `eko-core`: it needs the
-/// `AppHandle` to locate the licence file, so a frontend-only patch (forcing `useIsPro`)
-/// can't enable the parametric EQ. Mirrors offline.rs.
-#[cfg(feature = "pro")]
+/// Set the parametric EQ configuration.
 #[tauri::command]
 pub fn engine_set_param_eq(
-    app: tauri::AppHandle,
     enabled: bool,
     preamp: f64,
-    bands: Vec<eko_core::pro::param_eq::ParamBand>,
+    bands: Vec<eko_core::param_eq::ParamBand>,
     engine: tauri::State<Engine>,
 ) -> Result<(), String> {
-    if eko_core::pro::license::compute_status(crate::commands::license::config_dir(&app).as_deref())
-        .tier
-        == eko_core::pro::license::Tier::Free
-    {
-        return Err("EKO Pro is required for the parametric EQ.".to_string());
-    }
     engine.set_param_eq(enabled, preamp, bands);
     Ok(())
 }
 
-/// Compute the parametric EQ frequency-response curve for the on-screen preview (Pro only).
-#[cfg(feature = "pro")]
+/// Compute the parametric EQ frequency-response curve for the on-screen preview.
 #[tauri::command]
-pub fn engine_eq_curve(bands: Vec<eko_core::pro::param_eq::ParamBand>, preamp: f64) -> Vec<f32> {
+pub fn engine_eq_curve(bands: Vec<eko_core::param_eq::ParamBand>, preamp: f64) -> Vec<f32> {
     engine::eq_curve(bands, preamp)
 }
 
-/// Parse an AutoEQ `ParametricEQ.txt` text and return the bands + preamp (Pro only).
-///
-/// The Pro gate stays here — see [`engine_set_param_eq`].
-#[cfg(feature = "pro")]
+/// Parse an AutoEQ `ParametricEQ.txt` text and return the bands + preamp.
 #[tauri::command]
-pub fn engine_parse_autoeq(
-    app: tauri::AppHandle,
-    text: String,
-) -> Result<serde_json::Value, String> {
-    if eko_core::pro::license::compute_status(crate::commands::license::config_dir(&app).as_deref())
-        .tier
-        == eko_core::pro::license::Tier::Free
-    {
-        return Err("EKO Pro is required for AutoEQ import.".to_string());
-    }
+pub fn engine_parse_autoeq(text: String) -> Result<serde_json::Value, String> {
     engine::parse_autoeq(text)
 }
 
-/// Read an AutoEQ `ParametricEQ.txt` file at the given absolute path and parse it (Pro only).
-///
-/// The Pro gate stays here — see [`engine_set_param_eq`].
-#[cfg(feature = "pro")]
+/// Read an AutoEQ `ParametricEQ.txt` file at the given absolute path and parse it.
 #[tauri::command]
-pub fn engine_import_autoeq_file(
-    app: tauri::AppHandle,
-    path: String,
-) -> Result<serde_json::Value, String> {
-    if eko_core::pro::license::compute_status(crate::commands::license::config_dir(&app).as_deref())
-        .tier
-        == eko_core::pro::license::Tier::Free
-    {
-        return Err("EKO Pro is required for AutoEQ import.".to_string());
-    }
+pub fn engine_import_autoeq_file(path: String) -> Result<serde_json::Value, String> {
     engine::import_autoeq_file(path)
 }
 

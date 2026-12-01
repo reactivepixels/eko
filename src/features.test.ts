@@ -1,8 +1,8 @@
 /**
- * Unit tests for the three free table-stakes features:
- *   #41 Synced lyrics — active-line selection
+ * Unit tests for three table-stakes features:
+ *   #41 Synced lyrics: active-line selection
  *   #42 Scrobble (the threshold now lives in Rust: eko_core::player::scrobble_threshold_ms)
- *   #43 Sleep timer — state transitions
+ *   #43 Sleep timer: state transitions
  *
  * These are pure-logic tests; no Tauri IPC, no DOM, no network.
  */
@@ -11,7 +11,7 @@ import { describe, it, expect } from "vitest";
 import { activeLyricLine } from "./lib/lyrics";
 import type { SyncedLyricLine } from "./subsonic/nativeSubsonic";
 
-// ── #41 Synced lyrics — active-line selection ─────────────────────────────────
+// ── #41 Synced lyrics: active-line selection ─────────────────────────────────
 
 function lines(...starts: number[]): SyncedLyricLine[] {
   return starts.map((start, i) => ({ start, value: `Line ${i + 1}` }));
@@ -63,7 +63,7 @@ describe("activeLyricLine", () => {
   });
 });
 
-// ── #43 Sleep timer — pure-function helpers ────────────────────────────────────
+// ── #43 Sleep timer: pure-function helpers ────────────────────────────────────
 
 // The sleep timer's reactive state lives in the Zustand store (needs a DOM environment
 // to test via `usePlayerStore`). The calculations are straightforward arithmetic;

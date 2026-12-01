@@ -1,23 +1,9 @@
 import { create } from "zustand";
-// @pro resolves to src/pro-stub in the free build (license store returns the free tier),
-// so this import is safe there and gates Pro skins by the RUNTIME license in the Pro build.
-import { useLicenseStore } from "@pro";
-
-// Free build: light/dark toggle is FREE (Porcelain ↔ Graphite).
-// Only alternate SKINS (Studio etc.) are Pro-gated.
-// Pro build (VITE_PRO=1) also enables the skin switcher and Studio skin.
-const IS_PRO = Boolean(import.meta.env.VITE_PRO);
 
 export type Source = "server" | "local";
 export type PlayerView = "library" | "deck";
 export type LibSection =
-  | "albums"
-  | "artists"
-  | "tracks"
-  | "folders"
-  | "playlists"
-  | "offline"
-  | "smart-playlists";
+  "albums" | "artists" | "tracks" | "folders" | "playlists" | "offline" | "smart-playlists";
 export type LibSort = "name" | "artist" | "year";
 export type Theme = "light" | "dark";
 export type Accent = "orange" | "violet" | "blue" | "teal" | "graphite" | "cyan";
@@ -34,7 +20,7 @@ export const ACCENTS: { id: Accent; label: string; swatch: string }[] = [
 ];
 
 const initialTheme = (): Theme => {
-  // Light/dark toggle is FREE — restore persisted preference in both free and Pro builds.
+  // Restore the persisted light/dark preference.
   try {
     return localStorage.getItem("eko.theme") === "dark" ? "dark" : "light";
   } catch {
@@ -62,14 +48,7 @@ export const SKINS: { id: Skin; label: string }[] = [
   { id: "aether", label: "Aether" },
 ];
 
-/** Porcelain is the only free skin; every alternate skin is Pro-gated. The theme registry
- *  carries the same `tier` per theme — this is the store-side gate, kept independent of the
- *  registry (which the free build may delete with `src/pro/`). */
-export const isProSkin = (id: Skin): boolean => id !== "porcelain";
-
-const initialSkin = (): Skin => {
-  // Free build is always locked to Porcelain. Never restore a persisted Studio choice.
-  if (!IS_PRO) return "porcelain";
+export const initialSkin = (): Skin => {
   try {
     const v = localStorage.getItem("eko.skin") as Skin | null;
     return v && SKINS.some((s) => s.id === v) ? v : "porcelain";
@@ -144,13 +123,20 @@ export const useUiStore = create<UiState>((set) => ({
   togglePl: () => set((s) => ({ plVisible: !s.plVisible })),
   toggleAlwaysOnTop: () => set((s) => ({ alwaysOnTop: !s.alwaysOnTop })),
   setPresetsOpen: (v) => set({ presetsOpen: v }),
-  setSource: (s) => set({ source: s }),
+  // Offline and Smart Playlists need a server, so a local source cannot keep either view.
+  setSource: (s) =>
+    set((st) => ({
+      source: s,
+      libSection:
+        s === "local" && (st.libSection === "offline" || st.libSection === "smart-playlists")
+          ? "albums"
+          : st.libSection,
+    })),
   setPlayerView: (v) => set({ playerView: v }),
   setLibSection: (s) => set({ libSection: s }),
   setLibrarySort: (s) => set({ librarySort: s }),
   setQuery: (q) => set({ query: q }),
   toggleTheme: () =>
-    // Light/dark toggle is FREE — works in both free and Pro builds.
     set((s) => {
       const theme: Theme = s.theme === "dark" ? "light" : "dark";
       try {
@@ -169,11 +155,7 @@ export const useUiStore = create<UiState>((set) => ({
       }
       return { accent };
     }),
-  setSkin: (skin) => {
-    // Pro skins require Pro at RUNTIME, not just the build flag: the free build is gated by
-    // IS_PRO; the product build additionally rejects the selection when the license tier is
-    // "free" (no active trial/license), so a JS patch to the UI gate isn't enough.
-    if (isProSkin(skin) && (!IS_PRO || useLicenseStore.getState().tier === "free")) return;
+  setSkin: (skin) =>
     set(() => {
       try {
         localStorage.setItem("eko.skin", skin);
@@ -181,8 +163,7 @@ export const useUiStore = create<UiState>((set) => ({
         /* ignore */
       }
       return { skin };
-    });
-  },
+    }),
   toggleQueue: () => set((s) => ({ queueOpen: !s.queueOpen })),
   toggleLyrics: () => set((s) => ({ lyricsOpen: !s.lyricsOpen })),
   toggleCompact: () => set((s) => ({ compact: !s.compact })),

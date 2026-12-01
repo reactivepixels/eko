@@ -1,6 +1,6 @@
 /**
  * Multi-server list — persists server metadata (name / baseUrl / username) in
- * localStorage and passwords in the macOS Keychain via the free `secret_*` commands.
+ * localStorage and passwords in the macOS Keychain via the `secret_*` commands.
  *
  * Key design decisions:
  *   - Each server gets a stable `id` (crypto.randomUUID or a Date-based fallback).
@@ -9,8 +9,6 @@
  *   - The active server id is stored at `eko.servers.active` in localStorage.
  *   - On first load, if the old single-server `eko.subsonic` key exists, it is
  *     migrated into the list automatically (backward-compat).
- *
- * This module is FREE (no `pro` feature required).
  */
 
 import { invoke } from "@tauri-apps/api/core";
@@ -110,7 +108,7 @@ function saveActiveId(id: string | null): void {
 export async function migrateLegacyServer(): Promise<
   (ServerEntry & { password: string | null }) | null
 > {
-  let raw: string | null = null;
+  let raw: string | null;
   try {
     raw = localStorage.getItem(LEGACY_KEY);
   } catch {

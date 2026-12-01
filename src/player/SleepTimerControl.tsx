@@ -2,12 +2,12 @@ import { usePlayerStore } from "../store/usePlayerStore";
 import { formatTime } from "../lib/format";
 
 /**
- * Sleep-timer indicator — a compact pill in the transport that appears ONLY while a
+ * Sleep-timer indicator: a compact pill in the transport that appears ONLY while a
  * timer is armed, showing the remaining time (or "End of track") with a cancel button.
  *
  * The picker moved to the native "Controls ▸ Sleep Timer" menu (see useSleepTimerMenu),
- * so the transport no longer carries an always-on clock button taking up prime space —
- * this renders nothing until a timer is actually running.
+ * so the transport no longer carries an always-on clock button taking up prime space.
+ * This renders nothing until a timer is actually running.
  */
 export function SleepTimerControl() {
   const sleepTimer = usePlayerStore((s) => s.sleepTimer);

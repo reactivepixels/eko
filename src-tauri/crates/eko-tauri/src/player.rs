@@ -13,7 +13,7 @@ use tauri::{AppHandle, Manager};
 
 use crate::commands::subsonic::SubsonicClient;
 
-/// Resolves queued items: local files as they are, server tracks against the Pro offline
+/// Resolves queued items: local files as they are, server tracks against the offline
 /// cache first, then the connected server.
 pub struct AppResolver {
     app: AppHandle,
@@ -30,15 +30,31 @@ impl SourceResolver for AppResolver {
         match media {
             ItemMedia::File { path } => Some(Source::File(path.clone())),
             ItemMedia::Remote { id, server } => {
-                #[cfg(feature = "pro")]
-                if let Some(source) = cached(&self.app, id) {
-                    return Some(source);
-                }
-                let client = self.app.state::<SubsonicClient>().current()?;
-                stream_source(client.config(), id, server)
+                let cache = self.app.try_state::<eko_core::offline::OfflineCache>();
+                remote_source(cache.as_deref(), id, || {
+                    let client = self.app.state::<SubsonicClient>().current()?;
+                    stream_source(client.config(), id, server)
+                })
             }
         }
     }
+}
+
+/// A server track's source: its offline copy when there is a good one, otherwise
+/// `stream`. The cache is asked first so downloaded tracks play with no server at all.
+/// A cached file that is missing, unreadable or does not probe is evicted by the cache
+/// and the track streams instead.
+fn remote_source(
+    cache: Option<&eko_core::offline::OfflineCache>,
+    id: &str,
+    stream: impl FnOnce() -> Option<Source>,
+) -> Option<Source> {
+    // A cached track is a plain file, so it plays through the same local-file path as
+    // any other file.
+    if let Some(path) = cache.and_then(|c| c.play_path(id)) {
+        return Some(Source::File(path.to_string_lossy().into_owned()));
+    }
+    stream()
 }
 
 /// A freshly signed stream URL for `id`, but only on the server the item came from: the
@@ -52,17 +68,6 @@ fn stream_source(cfg: &eko_net::Config, id: &str, server: &str) -> Option<Source
         id,
         &eko_net::auth::random_salt(),
     )))
-}
-
-/// A complete copy in the offline cache (Pro), exactly as `offlineEntry` chose one.
-#[cfg(feature = "pro")]
-fn cached(app: &AppHandle, id: &str) -> Option<Source> {
-    let cache = app.try_state::<eko_core::pro::offline::OfflineCache>()?;
-    let entry = cache.get(id).filter(|e| !e.partial)?;
-    Some(Source::Cached {
-        track_id: entry.track_id,
-        plain_len: entry.bytes,
-    })
 }
 
 /// Tells macOS (the Now Playing card, companion apps) and the server about playback.
@@ -231,5 +236,79 @@ mod tests {
     #[test]
     fn a_remote_item_from_another_server_is_unplayable() {
         assert!(stream_source(&cfg(), "tr-1", "https://other.example.com").is_none());
+    }
+
+    #[test]
+    fn missing_cached_file_falls_back_to_stream_and_evicts() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = eko_core::offline::OfflineCache::init(dir.path().to_path_buf());
+        cache
+            .insert(eko_core::offline::CacheEntry {
+                track_id: "tr-1".into(),
+                file_name: "tr-1.flac".into(),
+                bytes: 10,
+                codec: "flac".into(),
+                cached_at: 1,
+                last_played_at: 0,
+                partial: false,
+                transcoded: false,
+            })
+            .unwrap();
+        // The index says it is cached, but no file was ever written.
+        assert!(cache.get("tr-1").is_some());
+
+        let server = eko_net::urls::server_key(&cfg());
+        let source = remote_source(Some(&cache), "tr-1", || {
+            stream_source(&cfg(), "tr-1", &server)
+        });
+
+        assert!(
+            matches!(source, Some(Source::Url(_))),
+            "a missing cached file must stream"
+        );
+        assert!(
+            cache.get("tr-1").is_none(),
+            "the dead entry must be evicted"
+        );
+    }
+
+    #[test]
+    fn a_good_cached_file_plays_without_asking_the_server() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = eko_core::offline::OfflineCache::init(dir.path().to_path_buf());
+        let mut wav = Vec::new();
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&(36u32 + 8820).to_le_bytes());
+        wav.extend_from_slice(b"WAVEfmt ");
+        wav.extend_from_slice(&16u32.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&44100u32.to_le_bytes());
+        wav.extend_from_slice(&88200u32.to_le_bytes());
+        wav.extend_from_slice(&2u16.to_le_bytes());
+        wav.extend_from_slice(&16u16.to_le_bytes());
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&8820u32.to_le_bytes());
+        wav.extend(std::iter::repeat_n(0u8, 8820));
+        std::fs::write(dir.path().join("offline").join("tr-2.wav"), &wav).unwrap();
+        cache
+            .insert(eko_core::offline::CacheEntry {
+                track_id: "tr-2".into(),
+                file_name: "tr-2.wav".into(),
+                bytes: wav.len() as u64,
+                codec: "wav".into(),
+                cached_at: 1,
+                last_played_at: 0,
+                partial: false,
+                transcoded: false,
+            })
+            .unwrap();
+
+        let source = remote_source(Some(&cache), "tr-2", || panic!("must not stream"));
+
+        let Some(Source::File(path)) = source else {
+            panic!("a good cached file must play as a plain file");
+        };
+        assert!(path.ends_with("tr-2.wav"));
     }
 }

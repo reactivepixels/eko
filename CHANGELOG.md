@@ -4,7 +4,7 @@ All notable changes to EKO will be documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 EKO uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
-The project is pre-1.0 — the API and feature set are still settling.
+The project is pre-1.0: the API and feature set are still settling.
 
 ## [Unreleased]
 
@@ -32,7 +32,7 @@ Everything below reflects what has been built and verified to compile and run.
 - **Tracks reached through a gapless transition are scrobbled.** Previously only the first track
   of an uninterrupted run was.
 
-## [0.4.37] — 2026-08-24
+## [0.4.37] - 2026-08-24
 
 ### Fixed
 - **The window's close button works again.** Since 0.4.33 clicking the red button did nothing,
@@ -44,104 +44,104 @@ Everything below reflects what has been built and verified to compile and run.
   goes. Searching still narrows to the server's own matches.
 
 ### Changed
-- **Server search returns up to 200 matching tracks**, up from 50 — enough to find a song in a
+- **Server search returns up to 200 matching tracks**, up from 50, enough to find a song in a
   library too large to browse.
 
-## [0.4.36] — 2026-07-30
+## [0.4.36] - 2026-07-30
 
 ### Fixed
 - **Your whole server library now loads.** EKO fetched only the first 500 albums and stopped, so
   larger libraries silently appeared truncated. It now pages through every album, showing the
   first page immediately and filling in the rest behind it.
-- **Search actually searches your server** — including by song title, which wasn't possible
+- **Search actually searches your server**: including by song title, which wasn't possible
   before. Previously the search box could only filter the albums already on screen.
 
 ### Changed
 - The server address field no longer comes pre-filled with a placeholder address you had to
   clear first.
 
-## [0.4.35] — 2026-07-28
+## [0.4.35] - 2026-07-28
 
 ### Changed
 - **The visualizer now opens from the menu bar** (**Visualizer ▸ On**) instead of a top-bar
   button, matching the rest of EKO's native-menu design.
 
-## [0.4.34] — 2026-07-28
+## [0.4.34] - 2026-07-28
 
 ### Added
 - **Free GPU visualizer (Galaxy).** A full-window particle-galaxy visualizer, driven live by
-  the audio, is now free — open it from **Visualizer ▸ On** in the menu bar. Two additional
+  the audio, is now free. Open it from **Visualizer ▸ On** in the menu bar. Two additional
   presets (Cymatics, Murmuration) remain Pro.
 
-## [0.4.33] — 2026-07-28
+## [0.4.33] - 2026-07-28
 
 ### Fixed
 - **Volume (and other settings) reset after quitting mid-playback.** Autosave was debounced
   (2500ms) and re-armed on every playback tick (~8x/sec), so the pending write could never
-  fire while a track was playing — quitting during playback silently dropped whatever changed
+  fire while a track was playing, so quitting during playback silently dropped whatever changed
   that session. State is now flushed synchronously right before the window closes.
 
-## [0.4.32] — 2026-07-28
+## [0.4.32] - 2026-07-28
 
 ### Added
 - **Accent color picker.** A free swatch row in the top bar (orange/violet/blue/teal/graphite/cyan)
-  lets you pick an accent color without needing Pro — this was already free at the engine/store
+  lets you pick an accent color without needing Pro. This was already free at the engine/store
   level but had no in-app control after the old Customize panel was removed.
 
-## [0.4.31] — 2026-07-13
+## [0.4.31] - 2026-07-13
 
 ### Fixed
 - **Paste now works in text fields (Cmd+V).** Added a native macOS Edit menu, so Cmd+X / C / V / A
-  and Undo/Redo work in inputs — most importantly pasting a password on the server connect screen.
+  and Undo/Redo work in inputs, most importantly pasting a password on the server connect screen.
   (macOS routes these shortcuts through the app's Edit menu, which EKO was missing.) Thanks to
   @rtconner (#3).
 
-## [0.4.30] — 2026-07-10
+## [0.4.30] - 2026-07-10
 
 ### Fixed
 - **"Download & Install" button styling.** The update-panel button now shows its intended
   accent colour (it had been rendering muted grey) and no longer carries a stray hard-edged
-  border — it's a clean raised pill matching the transport controls.
+  border. It is a clean raised pill matching the transport controls.
 
-## [0.4.29] — 2026-07-10
+## [0.4.29] - 2026-07-10
 
 ### Fixed
 - **Spectrum/EQ display now renders on older macOS.** On older macOS versions the Now Playing
   spectrum could appear frozen or blank (a modern canvas API was missing from the system
   WebView); it now draws everywhere EKO runs.
 - **Lower CPU during playback on older Intel Macs.** The spectrum and level-meter animations are
-  capped to ~30fps and no longer run a runaway redraw loop — noticeably easier on older hardware
+  capped to ~30fps and no longer run a runaway redraw loop, noticeably easier on older hardware
   (calmer fans).
 
 ### Changed
 - Evened out the sidebar module spacing.
 - README: the prebuilt DMG is correctly described as **universal** (Apple Silicon + Intel).
 
-## [0.4.28] — 2026-07-07
+## [0.4.28] - 2026-07-07
 
 ### Changed
 - **Tidier "update available" panel.** Release notes are now a short teaser instead of a
   wall of text, and the "Download & Install" button sits on its own line (no more awkward
   wrapping), with "Later" beneath it.
 
-## [0.4.27] — 2026-07-07
+## [0.4.27] - 2026-07-07
 
 ### Fixed
 - **Connecting to servers on your local network (macOS 15+).** EKO now declares Local
-  Network usage, so macOS prompts to allow it — previously a signed build could be silently
+  Network usage, so macOS prompts to allow it. Previously a signed build could be silently
   blocked from reaching a Navidrome server by its LAN address. Allow EKO under System
   Settings → Privacy & Security → Local Network if prompted.
 - **Readable in-app update notes.** The "Updates" panel now shows the release's changelog
   instead of a raw link.
 
-## [0.4.26] — 2026-07-07
+## [0.4.26] - 2026-07-07
 
 ### Fixed
 - **Clearer server connection errors.** When EKO can't reach a Navidrome server it now
   shows a short, actionable message (check the address / that the server is running / macOS
   Local Network permission) instead of a raw internal request dump.
 
-## [0.4.25] — 2026-07-07
+## [0.4.25] - 2026-07-07
 
 ### Added
 - **In-app auto-updates.** EKO now checks for new versions on launch and can download,
@@ -149,45 +149,45 @@ Everything below reflects what has been built and verified to compile and run.
   built into the app. (Previously download-only.)
 
 ### Changed
-- **Universal build — now runs on Intel Macs too.** Releases ship a single universal
+- **Universal build, now runs on Intel Macs too.** Releases ship a single universal
   (Apple Silicon + Intel) `.dmg`, so EKO runs natively on older Intel Macs as well as
   Apple Silicon.
 
-## [0.4.24] — 2026-07-07
+## [0.4.24] - 2026-07-07
 
 ### Changed
-- **Documentation** — updated the README install steps for signed & notarized builds
+- **Documentation**: updated the README install steps for signed & notarized builds
   (removed the obsolete `xattr` / Gatekeeper workaround). No app changes since 0.4.23.
 
-## [0.4.23] — 2026-07-07
+## [0.4.23] - 2026-07-07
 
 ### Changed
 - **Releases are now signed & notarized with an Apple Developer ID.** macOS builds are
   code-signed, notarized by Apple, and stapled (both the app and the DMG), so EKO opens
-  with a normal double-click — no more right-click → Open or `xattr` workaround on first
+  with a normal double-click, with no more right-click → Open or `xattr` workaround on first
   launch. (The in-app auto-updater remains disabled for now; releases are download-only.)
 
-## [0.4.22] — 2026-07-06
+## [0.4.22] - 2026-07-06
 
 ### Fixed
 - **Sidebar OFFLINE card spacing.** The storage usage bar sat flush against the
   "N B / N GiB (N%)" line above it; it now has a small gap so it no longer touches
   the text.
 
-## [0.4.21] — 2026-07-06
+## [0.4.21] - 2026-07-06
 
 ### Fixed
 - **Sidebar OUTPUT showed a placeholder DAC instead of the real device.** When connected
   to a server the sidebar hardcoded `Topping E50 · USB / EXCLUSIVE · 768k` regardless of
   the actual output hardware, so e.g. MacBook Pro Speakers users were told they were on a
-  Topping DAC — a mismatch with the (correct) Now Playing signal path. The card now reads
+  Topping DAC, a mismatch with the (correct) Now Playing signal path. The card now reads
   the real CoreAudio device and its live rate/seal, consistent with the deck.
-  (Thanks to @tim-lo for the first-ever bug report — #1.)
+  (Thanks to @tim-lo for the first-ever bug report, #1.)
 
-## [0.4.1] — 2026-06-25
+## [0.4.1] - 2026-06-25
 
 ### Added
-- **Auto-updater** — the in-app update check + one-click background update (`tauri-plugin-updater`)
+- **Auto-updater**: the in-app update check + one-click background update (`tauri-plugin-updater`)
   is now wired and shipping (previously deferred).
 - **Sleep timer**, **lyrics**, and **scrobbling**.
 
@@ -196,12 +196,12 @@ Everything below reflects what has been built and verified to compile and run.
   (`src-tauri/src/biquad.rs`), used by the 10-band graphic EQ (`engine.rs`); the EQ response
   curve is computed in Rust via `engine_eq_curve`.
 
-## [0.3.1] — 2026-06-20
+## [0.3.1] - 2026-06-20
 
 Patch release: ship a working, downloadable macOS build.
 
 ### Fixed
-- **macOS release pipeline** — releases now produce a working DMG **without** a paid Apple
+- **macOS release pipeline**: releases now produce a working DMG **without** a paid Apple
   Developer ID: an ad-hoc (unsigned) build that opens via right-click → **Open** (or
   `xattr -dr com.apple.quarantine /Applications/EKO.app`). The workflow auto-upgrades to a
   signed + notarized build the moment the Apple signing secrets are configured. Previously every
@@ -210,20 +210,20 @@ Patch release: ship a working, downloadable macOS build.
 > The **light/dark theme × user-selectable accent** UI landed in the 0.3.0 commit; 0.3.1 is the
 > first release you can actually download and run cleanly.
 
-## [0.3.0] — 2026-06-20
+## [0.3.0] - 2026-06-20
 
 ### Added
-- **System "Now Playing" + hardware media keys (macOS)** — the lock-screen / Control-Center
+- **System "Now Playing" + hardware media keys (macOS)**: the lock-screen / Control-Center
   now-playing card and the F7/F8/F9 keys (and headphone controls) now drive EKO, via
   `MPNowPlayingInfoCenter` / `MPRemoteCommandCenter` (the `souvlaki` crate, `src-tauri/src/media.rs`).
   Remote commands are routed into the existing `eko:cmd` event path, so one command channel
   serves the mini player and the OS alike. Metadata, play/pause and elapsed position push on
   every transition; server cover art appears on the card.
-- **Right-click context menus** — albums (Play album / Play next / Add to queue), track rows
+- **Right-click context menus**: albums (Play album / Play next / Add to queue), track rows
   (Play / Play next / Add to queue) and queue rows (Play now / Remove). One reusable
   `ContextMenu` component; viewport-clamped, theme-aware, closes on outside-click / Esc / scroll.
 
-## [0.2.0] — 2026-06-20
+## [0.2.0] - 2026-06-20
 
 Security + robustness hardening over the v0.1.0 preview (no feature regressions):
 
@@ -241,7 +241,7 @@ Security + robustness hardening over the v0.1.0 preview (no feature regressions)
 ### Added
 
 #### Audio engine
-- Native Rust audio engine (`src-tauri/src/engine.rs`) — replaces all use of the
+- Native Rust audio engine (`src-tauri/src/engine.rs`): replaces all use of the
   Web Audio API. `symphonia` decodes local files; `cpal` opens the output stream
   at the file's own sample rate. Both local files and Navidrome/Subsonic HTTP
   streams travel the same code path.
@@ -256,7 +256,7 @@ Security + robustness hardening over the v0.1.0 preview (no feature regressions)
   path.
 - 32-band Rust FFT spectrum analyser (`rustfft`); exposed via `engine_bands`
   command and polled by the frontend at animation-frame rate.
-- Streaming decode into a growing `Mutex<Vec<f32>>` buffer — playback of server
+- Streaming decode into a growing `Mutex<Vec<f32>>` buffer: playback of server
   tracks starts as soon as enough samples are decoded; seek and FFT have random
   access into the full buffer without waiting for a complete download.
 - `HttpSource` for Navidrome/Subsonic: `reqwest::blocking` streams server URLs
@@ -272,38 +272,38 @@ Security + robustness hardening over the v0.1.0 preview (no feature regressions)
   folded into the volume stage; a store mode (`off`/`track`/`album`, persisted) selects
   track vs album gain and **peak-limits** positive gains to prevent clipping; an
   Off/Track/Album picker in the signal path drives it, and the seal honestly shows
-  `REPLAYGAIN` when active. Unity (off / 0 dB) preserves the bit-perfect bypass — an
+  `REPLAYGAIN` when active. Unity (off / 0 dB) preserves the bit-perfect bypass, an
   invariant now pinned by a unit test (`is_bitperfect`, refactored out of the realtime
   callback). Works for **local files and Navidrome/Subsonic** (OpenSubsonic `replayGain` tags
   mapped through the same path).
-- Gapless playback — same-rate tracks play through one continuous cpal
+- Gapless playback: same-rate tracks play through one continuous cpal
   stream with no seam (and bit-perfect); a rate change between tracks rebuilds the stream (tiny
   gap, bit-perfect preserved), exactly like Roon. Implemented by continuing the decode loop into
   a queued next source at end-of-track (`engine_enqueue` + `Source` + `open_source`), with
   per-track segment offsets (`seg_starts`) so position/seek/`seg` are reported relative to the
-  current track. **The cpal callback is byte-identical** — it reads one contiguous buffer — so
+  current track. **The cpal callback is byte-identical**, since it reads one contiguous buffer, so
   the bit-perfect path is untouched, and a single track collapses to the previous math. The
   frontend arms the next track ~12s before the end and advances the displayed track on the
   engine's `seg` without restarting. Unit-tested boundary math (`segment_at`).
-- Resume last session (local queues) — the last local queue, current
+- Resume last session (local queues): the last local queue, current
   track, and position persist; on launch they're restored **paused** (never auto-playing),
   and the first play seeks to where you left off. Defensive: wrapped in the existing
   restore guard, server queues excluded (their stream URLs need a live login).
 
-#### CoreAudio device-rate matching — macOS
+#### CoreAudio device-rate matching on macOS
 - Hand-written CoreAudio HAL FFI (`src-tauri/src/coreaudio.rs`, macOS-only).
   Sets `kAudioDevicePropertyNominalSampleRate` on the selected output device to
   match the playing file's sample rate before the cpal stream opens.
 - On a 44.1 kHz file the device switches to 44.1 kHz; on a 96 kHz file to 96 kHz.
   The OS mixer resample that Apple Music and most players silently apply is
-  bypassed entirely — the same technique Roon and Audirvana use.
+  bypassed entirely, the same technique Roon and Audirvana use.
 - `dev_rate` is read back from the device after the switch so the seal reflects the
   device's actual operating rate, not the intended one. If the device cannot match
   (e.g. a Bluetooth sink locked to 48 kHz) the seal honestly shows RESAMPLED.
 
 #### Signal path display
 - `SignalPath.tsx` (Concept G): SOURCE → ENGINE → OUTPUT chain rendered in the
-  neumorphic deck. The ENGINE stage collapses into the bit-perfect seal — a ring
+  neumorphic deck. The ENGINE stage collapses into the bit-perfect seal, a ring
   that lights orange with a checkmark when the signal is untouched, and shows a
   warning glyph plus a label (RESAMPLED / EQ / VOLUME) for any deviation.
 - Connector between SOURCE and OUTPUT is an engraved channel carved into the

@@ -3,12 +3,8 @@ import { useUiStore } from "../store/useUiStore";
 import { useSubsonic } from "../subsonic/useSubsonic";
 import { useLocal } from "../local/useLocal";
 import { usePlayerStore } from "../store/usePlayerStore";
-import {
-  useSmartPlaylistStore,
-  useIsPro,
-  offlineTrackMenuItems,
-  offlineAlbumMenuItems,
-} from "@pro";
+import { useSmartPlaylistStore } from "../smartPlaylists/useSmartPlaylistStore";
+import { offlineTrackMenuItems, offlineAlbumMenuItems } from "../offline/offlineMenu";
 import { coverAt } from "../subsonic/nativeSubsonic";
 import type { Track } from "../types";
 import type { MenuItem } from "../player/ContextMenu";
@@ -65,7 +61,6 @@ function playFrom(tracks: Track[], i: number) {
 export function useLibrary() {
   const source = useUiStore((s) => s.source);
   const section = useUiStore((s) => s.libSection);
-  const isPro = useIsPro();
   const sort = useUiStore((s) => s.librarySort);
   const setSort = useUiStore((s) => s.setLibrarySort);
   const query = useUiStore((s) => s.query)
@@ -294,9 +289,8 @@ export function useLibrary() {
         onSelect: () => void tracksForCard(c).then((t) => usePlayerStore.getState().addToQueue(t)),
       },
     ];
-    // Instant Mix from album — Pro feature, server source only. No "· Pro" teaser in the
-    // free build; the item simply isn't offered when unlicensed.
-    if (source === "server" && isPro) {
+    // Instant Mix from album: server source only.
+    if (source === "server") {
       items.push({ separator: true });
       items.push({
         label: "Instant Mix from album",
@@ -309,12 +303,12 @@ export function useLibrary() {
           }),
       });
     }
-    // Offline caching, from `@pro` — `[]` in the free build, separator included.
+    // Offline caching.
     //
     // Server albums only, and that gate belongs here rather than in the helper: a local
     // album's card id addresses the local scan, so `getAlbum` (which the helper uses to
     // find the album's tracks and their download URLs) has nothing to look up. Same
-    // free-side distinction Instant Mix draws just above.
+    // distinction Instant Mix draws just above.
     if (source === "server") {
       items.push(...offlineAlbumMenuItems(c.id));
     }
@@ -327,9 +321,8 @@ export function useLibrary() {
       { label: "Play next", onSelect: () => usePlayerStore.getState().playNext([tracks[i]]) },
       { label: "Add to queue", onSelect: () => usePlayerStore.getState().addToQueue([tracks[i]]) },
     ];
-    // Instant Mix — Pro feature, server tracks only (needs subsonicId). No "· Pro" teaser
-    // in the free build; the item simply isn't offered when unlicensed.
-    if (source === "server" && track.subsonicId && isPro) {
+    // Instant Mix: server tracks only (needs subsonicId).
+    if (source === "server" && track.subsonicId) {
       items.push({ separator: true });
       items.push({
         label: "Instant Mix from this track",
@@ -337,9 +330,8 @@ export function useLibrary() {
           void useSmartPlaylistStore.getState().instantMixFromTrack(track.subsonicId!, undefined),
       });
     }
-    // Offline caching, from `@pro` — `[]` in the free build, separator included. No source
-    // check needed: the helper omits the item for anything without a `subsonicId`, which is
-    // exactly what a local file is.
+    // Offline caching. No source check needed: the helper omits the item for anything
+    // without a `subsonicId`, which is exactly what a local file is.
     items.push(...offlineTrackMenuItems(track));
     return items;
   };
@@ -360,7 +352,6 @@ export function useLibrary() {
     localStatus,
     capabilities,
     currentTrackId,
-    isPro,
     /** More album pages are still streaming in from the server. */
     albumsLoading,
     /** A server-side search request is in flight. */

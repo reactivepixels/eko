@@ -1,0 +1,179 @@
+/* ============================================================
+   SKIN: "Aether", Soft neumorphic edition.
+
+   Aether shares Porcelain's CHASSIS (same shell/deck/transport/library
+   anatomy) and swaps the MATERIAL for a cool-grey soft-neumorphic system
+   whose identity is RESERVED accent: structure stays monochrome and colour
+   appears only on live-signal points (knob pointer, peak tick, level LEDs,
+   seek playhead). Ported from concepts/kit-neumorphic.
+
+   Two halves:
+     1. CHROME tokens — the neu.css contract the reused Porcelain chrome reads
+        (--bg/--light/--dark/--out/--in/--screen/…), so the chrome retints to
+        Aether (the shared chrome contract under [data-skin]). NO --accent (inherits [data-accent]).
+     2. VARIANT-material tokens — what aether-variants.module.css uses for the
+        Aether controls (--cap-…, --ring-grad, --raise…, --recess…, --on…).
+
+   Imported only by AetherShell.tsx.
+   Tokens at (0,2,0) so Aether always wins over [data-theme] (0,1,0).
+   ============================================================ */
+
+/* ---- LIGHT Aether (native). (0,2,0) ---- */
+[data-skin="aether"]:not([data-theme="dark"]) {
+  /* chrome contract */
+  --bg: #e9eaed;
+  --bg2: #eef0f3;
+  --light: #ffffff;
+  --dark: #ccced6; /* cool-grey neumorphic shadow */
+  --ink: #26262b;
+  --ink-2: #5f616a;
+  --ink-3: #9a9ca3;
+  /* NO --accent — Aether inherits the user's selected accent ([data-accent]). */
+  --line: rgba(120, 122, 134, 0.16);
+  --out: 6px 6px 14px var(--dark), -6px -6px 14px var(--light);
+  --out-sm: 4px 4px 9px var(--dark), -4px -4px 9px var(--light);
+  --out-xs: 2px 2px 5px var(--dark), -2px -2px 5px var(--light);
+  --bevel:
+    inset 1px 1px 1.5px rgba(255, 255, 255, 0.85), inset -1px -1px 1.5px rgba(120, 122, 134, 0.06);
+  --in: inset 4px 4px 9px var(--dark), inset -4px -4px 9px var(--light);
+  --in-deep: inset 6px 6px 13px var(--dark), inset -5px -5px 11px var(--light);
+  --lift: 0 16px 30px -10px rgba(96, 98, 112, 0.42), 0 4px 10px -4px rgba(96, 98, 112, 0.26);
+  --lift-sm: 0 7px 14px -4px rgba(96, 98, 112, 0.3), 0 2px 5px rgba(96, 98, 112, 0.18);
+  --screen: #e6e7ea; /* recessed well / VFD / track-list glass */
+  --art-bg: #e3e4e8;
+  --hover: rgba(120, 122, 134, 0.08);
+  --spec-rgb: 92, 94, 104; /* mono spectrum body (reserved-accent: colour stays off the spectrum) */
+  color-scheme: light;
+
+  /* variant material (concepts/kit-neumorphic :root) */
+  --surface: #f1f2f4;
+  --surface-hi: #ffffff;
+  --surface-lo: #e6e7ea;
+  /* Sunk control-well surface — distinctly darker than the deck so the soft near-white knob/fader
+     thumbs read in light (the shared deck has no panel like the kit). Dark mode keeps --surface-lo. */
+  --surface-sunk: #c5c8d0;
+  --hi: rgba(255, 255, 255, 0.95);
+  --sh: 96, 98, 112;
+  --on: #26262b;
+  --on-2: #3c3c42;
+  --on-ink: #ffffff;
+  --cap-a: #ffffff;
+  --cap-b: #f7f7f9;
+  --cap-c: #ededf0;
+  --cap-in-hi: rgba(255, 255, 255, 0.95);
+  --cap-in-lo: rgba(150, 152, 162, 0.16);
+  --ring-grad: linear-gradient(165deg, #6e6f74 0%, #56565b 42%, #2b2b2f 100%);
+  --rbtn-a: #fbfbfc;
+  --rbtn-b: var(--surface-lo);
+  /* Unfilled fader rail. Mid-grey (not near-white) so it reads against the light deck surface,
+     which has no recessed panel behind it the way the kit's .panel does. */
+  --rail-hi: linear-gradient(90deg, #d6d7dc, #cfd0d6 50%, #d6d7dc);
+  --rail-dark: #2a2a2f;
+  --grip-a: #3a3a40;
+  --grip-b: #2b2b30;
+  --tick: #c9cacf;
+  --tick-on: #26262a;
+  --seg-off: #d9dade;
+  --raise-sm:
+    0 3px 7px -2px rgba(var(--sh), 0.3), 0 1px 2px rgba(var(--sh), 0.2), 0 1px 0 var(--hi);
+  --raise:
+    0 7px 14px -3px rgba(var(--sh), 0.34), 0 2px 5px rgba(var(--sh), 0.22), 0 1px 0 var(--hi);
+  --recess: inset 0 1.5px 3px rgba(var(--sh), 0.48), inset 0 -1px 1px rgba(255, 255, 255, 0.55);
+  --recess-deep: inset 0 2px 5px rgba(var(--sh), 0.62), inset 0 -1px 1px rgba(255, 255, 255, 0.4);
+  --r-card: 18px;
+  --r: 12px;
+  --r-sm: 8px;
+  --r-pill: 999px;
+}
+
+/* ---- DARK Aether (soft-dark neumorphism). (0,2,0) ---- */
+[data-skin="aether"][data-theme="dark"] {
+  --bg: #26282d;
+  --bg2: #2c2e34;
+  --light: rgba(255, 255, 255, 0.05);
+  --dark: #161719;
+  --ink: #eceef2;
+  --ink-2: #a7a9b2;
+  --ink-3: #72747d;
+  --line: rgba(255, 255, 255, 0.07);
+  --out: 6px 6px 14px var(--dark), -4px -4px 11px var(--light);
+  --out-sm: 4px 4px 9px var(--dark), -2px -2px 7px var(--light);
+  --out-xs: 2px 2px 5px var(--dark), -1px -1px 4px var(--light);
+  --bevel: inset 1px 1px 1px rgba(255, 255, 255, 0.06), inset -1px -1px 1px rgba(0, 0, 0, 0.4);
+  --in: inset 4px 4px 9px var(--dark), inset -3px -3px 8px var(--light);
+  --in-deep: inset 6px 6px 13px var(--dark), inset -4px -4px 10px var(--light);
+  --lift: 0 16px 32px rgba(0, 0, 0, 0.62), 0 3px 8px rgba(0, 0, 0, 0.45);
+  --lift-sm: 0 7px 16px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.4);
+  --screen: #232428;
+  --art-bg: #1c1d21;
+  --hover: rgba(255, 255, 255, 0.05);
+  --spec-rgb: 150, 153, 162;
+  color-scheme: dark;
+
+  --surface: #2b2d33;
+  --surface-hi: #323439;
+  --surface-lo: #232428;
+  --surface-sunk: #202024;
+  --hi: rgba(255, 255, 255, 0.06);
+  --sh: 8, 8, 12;
+  --on: #e9eaee;
+  --on-2: #fbfbfd;
+  --on-ink: #26262b;
+  --cap-a: #43454c;
+  --cap-b: #393b41;
+  --cap-c: #2f3036;
+  --cap-in-hi: rgba(255, 255, 255, 0.1);
+  --cap-in-lo: rgba(0, 0, 0, 0.34);
+  --ring-grad: linear-gradient(165deg, #54555c 0%, #3d3e44 42%, #1b1b1f 100%);
+  --rbtn-a: #35373d;
+  --rbtn-b: #282a2e;
+  --rail-hi: linear-gradient(90deg, #56575e, #484950 50%, #56575e);
+  --rail-dark: #101013;
+  --grip-a: #d2d3da;
+  --grip-b: #b7b8c0;
+  --tick: #3b3c42;
+  --tick-on: #d6d7dd;
+  --seg-off: #2a2b30;
+  /* raise/recess + radii — these were defined only in the LIGHT block, so in dark every control
+     reading them (.eqfaders tray, .meter, .strack seek groove, .vol::before knob seat) lost its
+     shadow + radius entirely (invisible seek track, no EQ tray). Formulas mirror the light set;
+     they read the dark --sh (8,8,12) so the recess reads as a dark groove. */
+  --raise-sm:
+    0 3px 7px -2px rgba(var(--sh), 0.5), 0 1px 2px rgba(var(--sh), 0.4), 0 1px 0 var(--hi);
+  --raise: 0 8px 16px -4px rgba(var(--sh), 0.55), 0 2px 5px rgba(var(--sh), 0.4), 0 1px 0 var(--hi);
+  --recess: inset 0 1.5px 3px rgba(var(--sh), 0.85), inset 0 -1px 1px rgba(255, 255, 255, 0.05);
+  --recess-deep: inset 0 2px 5px rgba(var(--sh), 0.95), inset 0 -1px 1px rgba(255, 255, 255, 0.04);
+  --r-card: 18px;
+  --r: 12px;
+  --r-sm: 8px;
+  --r-pill: 999px;
+}
+
+/* Aether meter material — matches kit-neumorphic (.meter/.mbar) over the shared <Meter>. */
+/* Light transport bar: drop the shared white-gradient wash (rgba(255,255,255,.3)) that makes
+   Aether's white knob cap + meter vanish; use the clean deck surface so they read. Dark keeps
+   the shared bar (its controls read fine there). */
+[data-skin="aether"]:not([data-theme="dark"]) .bar {
+  background: var(--bg);
+}
+[data-skin="aether"] .meter {
+  border-radius: var(--r-sm);
+  background: var(--surface-sunk);
+  box-shadow: var(--recess);
+}
+/* Off segments only: an unscoped .mbar rule here ties with .mbar[data-lit="1"] in neu.css and,
+   loading later, would paint lit segments in the off colour. */
+[data-skin="aether"] .mbar:not([data-lit="1"]) {
+  background: var(--seg-off);
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.06);
+}
+
+/* page wall — soft radial like the concept board. (0,2,1) beats .app[data-theme] */
+.app[data-skin="aether"]:not([data-theme="dark"]) {
+  background: radial-gradient(120% 80% at 50% -5%, #ffffff, transparent 60%), #e9eaed;
+}
+.app[data-skin="aether"][data-theme="dark"] {
+  background:
+    radial-gradient(120% 85% at 50% -8%, #2e3036, transparent 58%),
+    radial-gradient(130% 120% at 85% 115%, #1c1d21, transparent 60%), #26282d;
+}

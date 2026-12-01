@@ -2,8 +2,7 @@
 //!
 //! Ported from the TypeScript client at `src/subsonic/client.ts` (repo root) so the
 //! desktop app and a future terminal client can share one implementation, and so the
-//! server password never has to reach the frontend. This crate is FREE — no Pro
-//! logic belongs here.
+//! server password never has to reach the frontend.
 //!
 //! **On the `client.ts:NNN` citations throughout this crate:** that file no longer exists
 //! at HEAD — this crate replaced it, and it was deleted once the last consumer migrated.

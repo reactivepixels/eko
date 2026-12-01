@@ -1,8 +1,8 @@
 /**
- * ThemeHost — resolves the active skin to a registered theme and renders its Shell.
+ * ThemeHost: resolves the active skin to a registered theme and renders its Shell.
  *
  * Replaces the old `StudioApp` switch. `resolveTheme` falls back to Porcelain for any
- * unregistered id (e.g. a stale persisted `studio` pref in a free build), so the host always
+ * unregistered id (e.g. a stale persisted pref for a removed skin), so the host always
  * renders a valid theme. Registration happens once at boot (App.tsx imports registerThemes).
  */
 import { useUiStore } from "../store/useUiStore";

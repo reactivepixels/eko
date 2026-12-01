@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 // `?raw` (declared by `vite/client`) rather than `node:fs`: this tsconfig carries no Node
-// types — same reasoning as `pro/offlineMenu.test.ts`.
+// types: same reasoning as `offline/offlineMenu.test.ts`.
 import appSource from "./App.tsx?raw";
 import capabilitySource from "../src-tauri/crates/eko-tauri/capabilities/default.json?raw";
 
@@ -10,7 +10,7 @@ import capabilitySource from "../src-tauri/crates/eko-tauri/capabilities/default
  * Tauri's Rust side PREVENTS the native close as soon as the webview has a
  * `tauri://close-requested` listener (tauri's `manager/window.rs`: `has_js_listener` →
  * `api.prevent_close()`). From then on the only thing that actually closes the window is the
- * `window.destroy()` that `onCloseRequested`'s JS wrapper issues once the handler resolves —
+ * `window.destroy()` that `onCloseRequested`'s JS wrapper issues once the handler resolves,
  * and `destroy` is an IPC command, so it needs `core:window:allow-destroy` in the capability
  * file. That is NOT part of `core:window:default` (which is all read-only getters), so it has
  * to be listed explicitly.
@@ -41,7 +41,7 @@ describe("window close", () => {
     expect(permissions).toContain("core:window:allow-destroy");
   });
 
-  it("guards the handler body — a throw would skip destroy and wedge the window open", () => {
+  it("guards the handler body: a throw would skip destroy and wedge the window open", () => {
     if (!closeHandler) return;
     expect(closeHandler).toMatch(/try\s*\{/);
   });

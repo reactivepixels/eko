@@ -1,4 +1,4 @@
-//! IPC contract test — the frontend/backend command-name drift guard.
+//! IPC contract test: the frontend/backend command-name drift guard.
 //!
 //! EKO's TypeScript frontend calls into Rust over Tauri IPC **by string name**:
 //!
@@ -8,28 +8,26 @@
 //!
 //! In Tauri the Rust function name *is* the command name, so renaming (or
 //! dropping from `generate_handler!`) a command while the frontend still calls
-//! it produces **no compile error and no test failure** — it breaks only at
+//! it produces **no compile error and no test failure**. It breaks only at
 //! runtime, in the user's hands. This test replaces the manual cross-check that
 //! was performed by hand at every step of the `eko-core` workspace split.
 //!
 //! What it does:
 //!   1. Parses `crates/eko-tauri/src/lib.rs` for the `tauri::generate_handler![…]`
 //!      list and extracts the leaf command names
-//!      (`commands::engine::engine_seek` → `engine_seek`), **ignoring** the
-//!      `#[cfg(feature = "pro")]` attributes interleaved in the list.
+//!      (`commands::engine::engine_seek` → `engine_seek`). `//` comments are
+//!      stripped before the list is split on commas, and any `#[…]` attribute
+//!      or `/*` block comment in the list is rejected as unexpected.
 //!   2. Walks the repo-root `src/` TypeScript tree for `invoke("name", …)` and
 //!      `invoke<T>("name", …)` call sites.
 //!   3. Asserts **frontend ⊆ handlers**.
 //!
-//! Why handlers are collected irrespective of `cfg`: the same assertion then
-//! holds in the free build, the Pro build, *and* the public MIT repo (where
-//! `src/pro/` is absent and the frontend set simply shrinks). The reverse
-//! direction (handlers ⊆ frontend) is deliberately NOT asserted — some commands
-//! are legitimately unused by the frontend today.
+//! The reverse direction (handlers ⊆ frontend) is deliberately NOT asserted:
+//! some commands are legitimately unused by the frontend today.
 //!
 //! NOTE ON BINARY-LOOKING FILES: `src/local/useLocal.ts` contains a deliberate
 //! literal NUL byte (a composite-key separator). Files are therefore read as
-//! **bytes** and lossy-converted — never through an API that skips "binary"
+//! **bytes** and lossy-converted: never through an API that skips "binary"
 //! files, which would silently drop the only call site of `scan_music_folder`.
 //! `frontend_scan_finds_the_nul_byte_file` locks that protection in.
 
@@ -39,8 +37,6 @@ use std::path::{Path, PathBuf};
 /// Sanity floors so this test can never pass vacuously (a parser that finds
 /// nothing would make the subset assertion trivially true).
 const MIN_HANDLERS: usize = 40;
-/// The public/free tree has no `src/pro`, so its frontend set is smaller than
-/// the dev tree's — this floor is set below the free-build count.
 const MIN_FRONTEND_INVOKES: usize = 25;
 
 /// The file carrying the literal NUL byte, relative to the repo root.
@@ -67,7 +63,7 @@ fn repo_root() -> PathBuf {
         .to_path_buf()
 }
 
-/// Read any file as bytes and lossy-convert. Never skips "binary" content —
+/// Read any file as bytes and lossy-convert. Never skips "binary" content,
 /// see the NUL-byte note in the module docs.
 fn read_lossy(path: &Path) -> String {
     let bytes =
@@ -78,8 +74,6 @@ fn read_lossy(path: &Path) -> String {
 // ──────────────────────────── handler parsing ─────────────────────────────────
 
 /// Extract the body of `tauri::generate_handler![ … ]` by bracket balancing.
-/// The `#[cfg(feature = "pro")]` attributes inside are themselves balanced, so
-/// plain depth counting is correct.
 fn generate_handler_body(src: &str) -> String {
     let marker = "generate_handler!";
     let start = src
@@ -107,35 +101,13 @@ fn generate_handler_body(src: &str) -> String {
     panic!("unbalanced brackets in the `generate_handler!` list");
 }
 
-/// Remove `#[ … ]` attribute groups (bracket-balanced) from a snippet.
-fn strip_attributes(body: &str) -> String {
-    let bytes = body.as_bytes();
-    let mut out = String::with_capacity(body.len());
-    let mut i = 0usize;
-    while i < bytes.len() {
-        if bytes[i] == b'#' && bytes.get(i + 1) == Some(&b'[') {
-            let mut depth = 0usize;
-            let mut j = i + 1;
-            while j < bytes.len() {
-                match bytes[j] {
-                    b'[' => depth += 1,
-                    b']' => {
-                        depth -= 1;
-                        if depth == 0 {
-                            break;
-                        }
-                    }
-                    _ => {}
-                }
-                j += 1;
-            }
-            i = j + 1;
-            continue;
-        }
-        out.push(bytes[i] as char);
-        i += 1;
-    }
-    out
+/// Drop `//` line comments. Done before splitting on commas, so a comma inside
+/// a comment cannot silently swallow the next handler.
+fn strip_line_comments(body: &str) -> String {
+    body.lines()
+        .map(|l| l.split("//").next().unwrap_or(""))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn is_ident(s: &str) -> bool {
@@ -144,21 +116,26 @@ fn is_ident(s: &str) -> bool {
         && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
-/// All command names registered with `generate_handler!`, regardless of `cfg`.
+/// All command names registered with `generate_handler!`.
 fn registered_handlers(repo: &Path) -> BTreeSet<String> {
     let lib = repo.join("src-tauri/crates/eko-tauri/src/lib.rs");
     let body = generate_handler_body(&read_lossy(&lib));
-    let body = strip_attributes(&body);
+    let body = strip_line_comments(&body);
+    assert!(
+        !body.contains("#["),
+        "unexpected attribute inside `generate_handler!`: the parser does not \
+         understand `#[…]` entries, so extend it before adding one"
+    );
+    assert!(
+        !body.contains("/*"),
+        "unexpected block comment inside `generate_handler!`: only `//` comments are \
+         stripped, so extend the parser before adding one"
+    );
 
     let mut names = BTreeSet::new();
     for raw in body.split(',') {
-        // Drop `//` line comments, then take the leaf path segment.
-        let cleaned: String = raw
-            .lines()
-            .map(|l| l.split("//").next().unwrap_or("").trim())
-            .filter(|l| !l.is_empty())
-            .collect::<Vec<_>>()
-            .join("");
+        // Join the entry's lines, then take the leaf path segment.
+        let cleaned: String = raw.split_whitespace().collect();
         let leaf = cleaned.rsplit("::").next().unwrap_or("").trim();
         if is_ident(leaf) {
             names.insert(leaf.to_string());
@@ -248,7 +225,7 @@ fn invoke_names_in(text: &str) -> BTreeSet<String> {
 
         let quote = match bytes.get(i) {
             Some(&q @ (b'"' | b'\'' | b'`')) => q,
-            // Dynamic command name — nothing to check statically.
+            // Dynamic command name, nothing to check statically.
             _ => continue,
         };
         i += 1;
@@ -273,7 +250,7 @@ fn frontend_invokes(repo: &Path) -> Vec<(PathBuf, BTreeSet<String>)> {
     collect_source_files(&repo.join("src"), &mut files);
     assert!(
         !files.is_empty(),
-        "found no TypeScript sources under {} — the frontend scan is broken",
+        "found no TypeScript sources under {}, the frontend scan is broken",
         repo.join("src").display()
     );
     files.sort();
@@ -295,7 +272,7 @@ fn handler_list_parses_to_a_realistic_number_of_commands() {
     assert!(
         handlers.len() >= MIN_HANDLERS,
         "only {} handler name(s) parsed out of `generate_handler!` (expected >= {}). \
-         The parser is probably broken — a vacuous pass here would make the drift \
+         The parser is probably broken, a vacuous pass here would make the drift \
          check below meaningless. Parsed: {:?}",
         handlers.len(),
         MIN_HANDLERS,
@@ -318,7 +295,7 @@ fn frontend_scan_finds_the_nul_byte_file() {
     let raw = std::fs::read(&path).expect("could not read the NUL-byte file");
     assert!(
         raw.contains(&0u8),
-        "{NUL_BYTE_FILE} no longer contains the literal NUL byte — if that was \
+        "{NUL_BYTE_FILE} no longer contains the literal NUL byte, if that was \
          intentional, drop this guard; otherwise the separator was clobbered."
     );
 
@@ -340,12 +317,12 @@ fn every_frontend_invoke_has_a_registered_handler() {
 
     assert!(
         handlers.len() >= MIN_HANDLERS,
-        "only {} handler name(s) parsed (expected >= {MIN_HANDLERS}) — parser broken",
+        "only {} handler name(s) parsed (expected >= {MIN_HANDLERS}), parser broken",
         handlers.len()
     );
     assert!(
         all.len() >= MIN_FRONTEND_INVOKES,
-        "only {} frontend invoke name(s) found (expected >= {MIN_FRONTEND_INVOKES}) — \
+        "only {} frontend invoke name(s) found (expected >= {MIN_FRONTEND_INVOKES}), \
          the frontend scan is broken, and a vacuous pass here proves nothing. Found: {:?}",
         all.len(),
         all
@@ -368,7 +345,7 @@ fn every_frontend_invoke_has_a_registered_handler() {
 
     assert!(
         problems.is_empty(),
-        "IPC contract drift — {} frontend command name(s) have no matching Tauri \
+        "IPC contract drift, {} frontend command name(s) have no matching Tauri \
          command in `generate_handler!` (crates/eko-tauri/src/lib.rs).\n{}\n\n\
          Registered handlers ({}): {:?}",
         problems.len(),
@@ -378,7 +355,7 @@ fn every_frontend_invoke_has_a_registered_handler() {
     );
 
     eprintln!(
-        "ipc_contract: {} registered handlers, {} distinct frontend invoke names across {} file(s) — all matched",
+        "ipc_contract: {} registered handlers, {} distinct frontend invoke names across {} file(s), all matched",
         handlers.len(),
         all.len(),
         per_file.len()
