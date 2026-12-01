@@ -173,8 +173,19 @@ fn build_visualizer_menu(
     Ok((b.build()?, items))
 }
 
-/// Build the full native menu (app, Edit, Controls, Skins, Visualizer) and apply it. Called
-/// once at startup.
+/// Show, restore and focus the main window. Closing it only hides it (see the close handler in
+/// `App.tsx`), so this is how the player comes back: from a Dock click (`RunEvent::Reopen`) and
+/// from Window > EKO.
+fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+/// Build the full native menu (app, Edit, Controls, Skins, Visualizer, Window) and apply it.
+/// Called once at startup.
 fn apply_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
     let about = AboutMetadata {
         name: Some("EKO".into()),
@@ -209,6 +220,16 @@ fn apply_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
         .item(&PredefinedMenuItem::copy(app, None)?)
         .item(&PredefinedMenuItem::paste(app, None)?)
         .item(&PredefinedMenuItem::select_all(app, None)?)
+        .build()?;
+
+    // Window menu: the standard items plus a way back to the player once its window is closed.
+    let show_main = MenuItem::with_id(app, "window:main", "EKO", true, Some("CmdOrCtrl+0"))?;
+    let window_menu = SubmenuBuilder::new(app, "Window")
+        .item(&PredefinedMenuItem::minimize(app, None)?)
+        .item(&PredefinedMenuItem::maximize(app, Some("Zoom"))?)
+        .item(&PredefinedMenuItem::close_window(app, None)?)
+        .separator()
+        .item(&show_main)
         .build()?;
 
     // Controls (Sleep Timer), always present.
@@ -292,6 +313,7 @@ fn apply_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
                 &controls_menu,
                 &skins_menu,
                 &visualizer_menu,
+                &window_menu,
             ])
             .build()?,
     )?;
@@ -499,13 +521,20 @@ pub fn run() {
         .setup(|app| {
             let h = app.handle();
 
-            // Native menu: app, Edit, Controls, Skins, Visualizer.
+            // Native menu: app, Edit, Controls, Skins, Visualizer, Window.
             apply_menu(h)?;
 
             // Menu clicks → tell the frontend. The
             // frontend updates its store (the source of truth) + re-syncs any checkmarks.
             app.on_menu_event(move |app, event| {
                 let id = event.id().as_ref().to_string();
+                if id == "window:main" {
+                    // Show it here so it works even if the webview is busy; the frontend also
+                    // hears about it and leaves the mini player if that is up.
+                    show_main_window(app);
+                    let _ = app.emit("menu-action", id);
+                    return;
+                }
                 if id.starts_with("sleep:")
                     || id.starts_with("skin:")
                     || id.starts_with("accent:")
@@ -635,11 +664,19 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
-        .run(|_app, event| {
-            if let tauri::RunEvent::Exit = event {
+        .run(|app, event| match event {
+            tauri::RunEvent::Exit => {
                 #[cfg(target_os = "macos")]
                 eko_core::coreaudio::restore_all();
             }
+            // Dock icon clicked. With no window on screen (the player was closed, which hides
+            // it), bring the player back. When the mini player is up, leave things as they are.
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen {
+                has_visible_windows: false,
+                ..
+            } => show_main_window(app),
+            _ => {}
         });
 }
 

@@ -55,17 +55,19 @@ function App() {
     // ticking currentTime ~8x/sec, so it may never fire while a track is playing. Quitting
     // mid-playback silently dropped whatever changed that session (e.g. volume). This
     // guarantees the final state is always saved, regardless of the pending debounce.
-    // NOTE: registering this listener makes Tauri PREVENT the native close (see
-    // tauri's manager/window.rs), so the window now only closes via the destroy() that
-    // onCloseRequested issues after this handler resolves. Two consequences, both load-bearing:
-    // the capability must permit `core:window:allow-destroy`, and this handler must never
-    // throw: a rejection skips destroy and the red traffic light does nothing at all.
-    const unlistenClose = win.onCloseRequested(() => {
+    // Closing the window (red traffic light, Cmd+W) HIDES it, like Music.app: playback lives
+    // in the Rust engine and carries on, and the Dock icon or Window > EKO brings the window
+    // back (`show_main_window` in eko-tauri). Destroying it instead left music playing with
+    // no way to reach the player again. preventDefault() runs first so a failed save can
+    // never fall through to the default destroy. Needs `core:window:allow-hide`.
+    const unlistenClose = win.onCloseRequested((event) => {
+      event.preventDefault();
       try {
         saveState();
       } catch {
         /* never block the close on a failed save */
       }
+      void win.hide().catch(() => {});
     });
 
     return () => {

@@ -27,6 +27,8 @@ export function useNativeMenu() {
       if (kind === "skin") st.setSkin(value as Skin);
       else if (kind === "accent") st.setAccent(value as Accent);
       else if (kind === "theme") st.toggleTheme();
+      // Window > EKO: Rust has already shown the main window; leave the mini player if it's up.
+      else if (kind === "window" && value === "main" && st.compact) st.toggleCompact();
     });
     return () => {
       void un.then((f) => f());
