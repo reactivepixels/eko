@@ -8,6 +8,17 @@ The project is pre-1.0: the API and feature set are still settling.
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-02
+
+### Fixed
+- **Closing the window no longer strands the player.** The music kept playing but there was no
+  way to get EKO's window back. Closing it now just hides it, like Music: click EKO in the Dock
+  to bring it back.
+
+### Added
+- **A Window menu**, with Minimize, Zoom, Close Window and EKO (Cmd+0), which brings the player
+  back from anywhere, including the mini player.
+
 ## [0.5.1] - 2026-12-01
 
 ### Fixed
@@ -402,7 +413,8 @@ Security + robustness hardening over the v0.1.0 preview (no feature regressions)
   RG fields, so `engine_set_replaygain` always received no gain. Both track builders
   (`loader.ts` and `useLocal.ts`) now carry the ReplayGain fields through. (Caught by ear.)
 
-[Unreleased]: https://github.com/reactivepixels/eko/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/reactivepixels/eko/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/reactivepixels/eko/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/reactivepixels/eko/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/reactivepixels/eko/compare/v0.4.38...v0.5.0
 [0.4.0]: https://github.com/reactivepixels/eko/compare/v0.3.3...v0.4.0
