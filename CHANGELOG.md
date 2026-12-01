@@ -8,6 +8,28 @@ The project is pre-1.0: the API and feature set are still settling.
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-01
+
+### Fixed
+- **Offline downloads no longer freeze the app.** Tracks download in the background, so EKO
+  stays responsive while a big album comes down.
+- **A failed album download says so.** It reports the error and clears its row instead of
+  showing "Downloading" forever.
+- **The offline cache stays under its size limit**, and lowering the limit frees space straight
+  away.
+- **Changing skin, accent or theme keeps your Visualizer menu checkmarks.**
+- Unknown audio formats are no longer labelled as MP3.
+
+### Changed
+- Offline tracks are matched by server as well as track id, so two servers can't swap each
+  other's songs. This changes the cache format, so existing offline downloads are cleared once
+  the first time you open 0.5.1.
+
+### Security
+- Offline downloads only fetch from the server you connected to, including after redirects.
+- The saved-servers file is created readable by you alone from the start.
+- Each release now ships with a SHA-256 checksum and a signed build provenance attestation.
+
 ## [0.5.0] - 2026-12-01
 
 Everything is free now. EKO is one app with every feature in it, open source under MIT.
@@ -380,5 +402,7 @@ Security + robustness hardening over the v0.1.0 preview (no feature regressions)
   RG fields, so `engine_set_replaygain` always received no gain. Both track builders
   (`loader.ts` and `useLocal.ts`) now carry the ReplayGain fields through. (Caught by ear.)
 
-[Unreleased]: https://github.com/reactivepixels/eko/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/reactivepixels/eko/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/reactivepixels/eko/compare/v0.5.0...v0.5.1
+[0.5.0]: https://github.com/reactivepixels/eko/compare/v0.4.38...v0.5.0
 [0.4.0]: https://github.com/reactivepixels/eko/compare/v0.3.3...v0.4.0
