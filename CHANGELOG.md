@@ -10,6 +10,23 @@ The project is pre-1.0: the API and feature set are still settling.
 
 Everything below reflects what has been built and verified to compile and run.
 
+## [0.5.0] - 2026-12-01
+
+Everything is free now. EKO is one app with every feature in it, open source under MIT.
+
+### Added
+- **Offline playback.** Keep Navidrome tracks on your Mac and play them with no connection.
+- **Smart playlists and instant mix.** Rule-based playlists that keep themselves up to date, and
+  a one-click mix from any track or album on your server.
+- **Parametric EQ with AutoEQ import.** Up to 20 bands with a preamp. Load an AutoEQ
+  `ParametricEQ.txt` to match your headphones.
+- **Studio and Aether skins**, alongside Porcelain. Switch between them from the Skins menu.
+- **More visualizer scenes.** Cymatics and Murmuration join Galaxy in the Visualizer menu.
+
+### Changed
+- Offline tracks are stored as plain audio files in EKO's cache folder.
+- Dependencies updated to their latest compatible releases.
+
 ## [0.4.38] - 2026-09-17
 
 ### Fixed
