@@ -26,7 +26,7 @@ Free and open source. Every feature included.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./screenshots/eko-dark.webp" />
-  <img src="./screenshots/eko-light.webp" width="900" alt="EKO's Now Playing screen: album art, the format, the source to output signal path with a bit-perfect seal, a live spectrum and a 10-band EQ" />
+  <img src="./screenshots/eko-light.webp" width="900" alt="EKO's Now Playing screen: album art, the format, the signal path from source to output with a bit-perfect seal, a live spectrum and a 10-band EQ" />
 </picture>
 
 </div>
@@ -39,16 +39,16 @@ Free and open source. Every feature included.
 
 ### Hear the file, not the mixer
 
-macOS quietly resamples everything to one rate. EKO switches your DAC to each track's own sample
-rate and hands it the samples untouched.
+macOS plays everything at the output device's current rate and resamples whatever doesn't match.
+EKO switches your DAC to each track's own sample rate and hands it the samples untouched.
 
 </td>
 <td width="50%" valign="top">
 
-### Proof on screen
+### See the signal path
 
-The signal-path seal reads `BIT-PERFECT` only when it is. Touch the volume, the EQ or the rate and
-it tells you exactly what changed.
+The seal shows `BIT-PERFECT` while the samples reach your DAC unchanged. Touch the volume, the EQ
+or the rate and it shows what changed.
 
 </td>
 </tr>
@@ -57,7 +57,7 @@ it tells you exactly what changed.
 
 ### Built for the Mac
 
-A native Rust audio engine, not Electron. Media keys, Control Center, a mini player and a
+A Rust audio engine, no Electron. Media keys, Control Center, a mini player and a
 universal build signed and notarized by Apple.
 
 </td>
@@ -113,9 +113,28 @@ MIT licensed. No tiers, no sign-up, no tracking. Every feature ships to everyone
 </tr>
 </table>
 
-<p align="center">
-  <img src="./screenshots/eko-mini.webp" width="560" alt="EKO's mini player: album art, track title, a progress bar and transport buttons" />
-</p>
+<table>
+<tr>
+<td width="50%" align="center">
+  <img src="./screenshots/eko-galaxy.webp" alt="The Galaxy visualizer filling the window: a cloud of glowing coloured particles shaped by the music" />
+  <br /><sub>Galaxy visualizer</sub>
+</td>
+<td width="50%" align="center">
+  <img src="./screenshots/eko-parametric-eq.webp" alt="The parametric EQ in the Studio skin with an AutoEQ headphone profile loaded: a response curve and six filter bands" />
+  <br /><sub>Parametric EQ with an AutoEQ profile</sub>
+</td>
+</tr>
+<tr>
+<td width="50%" align="center">
+  <img src="./screenshots/eko-library.webp" alt="The album library in the Porcelain skin: a grid of album covers with the sidebar on the left" />
+  <br /><sub>Library, Porcelain skin</sub>
+</td>
+<td width="50%" align="center">
+  <img src="./screenshots/eko-mini.webp" alt="EKO's mini player: album art, track title, a progress bar and transport buttons" />
+  <br /><sub>Mini player</sub>
+</td>
+</tr>
+</table>
 
 ## Install
 
