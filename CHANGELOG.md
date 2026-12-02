@@ -8,6 +8,19 @@ The project is pre-1.0: the API and feature set are still settling.
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-02
+
+### Fixed
+- **No more re-entering your server login after an update.** The first launch after an update
+  could fail to reach a server on your local network while macOS asked for Local Network access,
+  which dropped you on the connect screen. EKO now keeps trying for about 30 seconds, long enough
+  to click Allow. If it still can't connect, the connect screen fills in your saved server and
+  offers a Retry button.
+- **Retyping a login no longer adds the same server twice.** It updates the one you already have.
+- **The connect screen no longer flashes up at launch** while EKO reconnects to your server.
+- **The Studio skin fills the Now Playing screen.** Its spectrum grows with the window and the EQ
+  knobs spread across the full width, like the other skins.
+
 ## [0.5.2] - 2026-12-02
 
 ### Fixed
@@ -413,7 +426,8 @@ Security + robustness hardening over the v0.1.0 preview (no feature regressions)
   RG fields, so `engine_set_replaygain` always received no gain. Both track builders
   (`loader.ts` and `useLocal.ts`) now carry the ReplayGain fields through. (Caught by ear.)
 
-[Unreleased]: https://github.com/reactivepixels/eko/compare/v0.5.2...HEAD
+[Unreleased]: https://github.com/reactivepixels/eko/compare/v0.5.3...HEAD
+[0.5.3]: https://github.com/reactivepixels/eko/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/reactivepixels/eko/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/reactivepixels/eko/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/reactivepixels/eko/compare/v0.4.38...v0.5.0
