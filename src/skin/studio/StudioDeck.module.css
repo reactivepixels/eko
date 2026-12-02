@@ -126,8 +126,10 @@
 
 /* ---- spectrum screen ---- */
 .specWell {
-  flex: 0 0 auto;
-  height: 136px;
+  /* Grow into the free deck height like Porcelain's and Aether's .deck-spec (neu.css), instead of
+     a fixed strip that left the lower half of Now Playing empty on tall windows. */
+  flex: 1;
+  min-height: 80px;
   border-radius: 16px;
   padding: 12px 16px;
   background: var(--st-face, #f3f1ec);
@@ -305,6 +307,8 @@
 /* ---- EQ knob row ---- */
 .eqKnobs {
   display: flex;
+  /* Span the EQ row like the other skins' .eqfaders; without it the row shrink-wraps to the left. */
+  flex: 1;
   gap: 14px;
   justify-content: space-between;
 }
