@@ -52,7 +52,7 @@ use eko_core::metadata::{self, TrackMetadata};
 ///
 /// [`the_extension_list_matches_eko_cores`]: tests::the_extension_list_matches_eko_cores
 pub const AUDIO_EXTS: &[&str] = &[
-    "flac", "mp3", "m4a", "aac", "wav", "aiff", "aif", "ogg", "opus", "wma", "alac",
+    "flac", "mp3", "m4a", "aac", "wav", "aiff", "aif", "ogg", "alac",
 ];
 
 /// Directory depth cap, matching `eko-core`'s walk. Deep enough for
