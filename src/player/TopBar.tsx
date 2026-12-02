@@ -1,5 +1,6 @@
 import { useUiStore } from "../store/useUiStore";
 import { AccentPicker } from "./AccentPicker";
+import { EkoWordmark } from "./EkoWordmark";
 import { ThemeSwitcher } from "./ThemeSwitcher";
 
 export function TopBar() {
@@ -13,13 +14,7 @@ export function TopBar() {
     <header className="topbar" data-tauri-drag-region>
       <div className="brandzone" data-tauri-drag-region>
         <div className="brand" data-tauri-drag-region>
-          <span className="bars">
-            <i />
-            <i />
-            <i />
-            <i />
-          </span>
-          <b>EKO</b>
+          <EkoWordmark height={15} />
         </div>
       </div>
       <div className="mainzone" data-tauri-drag-region>

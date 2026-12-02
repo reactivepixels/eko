@@ -1,6 +1,7 @@
 import { useState, type CSSProperties } from "react";
 import { useSubsonic } from "../subsonic/useSubsonic";
 import { ConnectPanel } from "./ConnectPanel";
+import { EkoWordmark } from "../player/EkoWordmark";
 
 /** Manage-servers overlay: list all servers, switch active, rename, remove, add new. */
 export function ManageServersPanel() {
@@ -64,7 +65,9 @@ export function ManageServersPanel() {
       <div style={card} onClick={(e) => e.stopPropagation()}>
         {/* Header */}
         <div style={headRow}>
-          <div style={brand}>EKO</div>
+          <div style={brand}>
+            <EkoWordmark height={16} />
+          </div>
           <div style={closeBtn} onClick={close} title="Close">
             ✕
           </div>
@@ -181,9 +184,6 @@ const headRow: CSSProperties = {
 };
 
 const brand: CSSProperties = {
-  fontSize: 18,
-  fontWeight: 600,
-  letterSpacing: 3,
   color: "#23231f",
 };
 

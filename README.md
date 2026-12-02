@@ -1,8 +1,11 @@
 <div align="center">
 
-<img src="./docs/assets/eko-mark.svg" width="72" alt="" />
-
-# EKO
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/eko-wordmark-dark.svg" />
+    <img src="./docs/assets/eko-wordmark-light.svg" height="56" alt="EKO" />
+  </picture>
+</h1>
 
 ### A beautiful, bit-perfect Mac player for Navidrome and your own music.
 

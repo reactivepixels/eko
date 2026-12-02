@@ -340,30 +340,7 @@ body {
 .brand {
   display: flex;
   align-items: center;
-  gap: 11px;
-}
-.brand .bars {
-  display: flex;
-  align-items: flex-end;
-  gap: 2.5px;
-  height: 15px;
-}
-.brand .bars i {
-  width: 3px;
-  border-radius: 1.5px;
-  background: var(--accent);
-}
-.brand .bars i:nth-child(1) {
-  height: 8px;
-}
-.brand .bars i:nth-child(2) {
-  height: 15px;
-}
-.brand .bars i:nth-child(3) {
-  height: 5px;
-}
-.brand .bars i:nth-child(4) {
-  height: 11px;
+  color: var(--ink);
 }
 @keyframes led {
   0%,
@@ -373,20 +350,6 @@ body {
   50% {
     opacity: 0.62;
   }
-}
-.brand b {
-  font-size: 16px;
-  letter-spacing: 4px;
-  font-weight: 600;
-  line-height: 1;
-}
-.brand span {
-  font-size: 9px;
-  letter-spacing: 2px;
-  color: var(--accent);
-  font-weight: 700;
-  align-self: flex-start;
-  margin-top: 1px;
 }
 .search {
   flex: 1;
@@ -3323,9 +3286,6 @@ body {
   justify-content: space-between;
 }
 .connect-brand {
-  font-size: 18px;
-  font-weight: 600;
-  letter-spacing: 3px;
   color: var(--ink);
 }
 .connect-close {
