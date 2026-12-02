@@ -23,15 +23,26 @@ export function ConnectPanel({ mode = "initial", onSuccess, onCancel }: ConnectP
   const addAndConnect = useSubsonic((s) => s.addAndConnect);
   const status = useSubsonic((s) => s.status);
   const error = useSubsonic((s) => s.error);
+  const connectById = useSubsonic((s) => s.connectById);
+  const serverList = useSubsonic((s) => s.serverList);
   // The panel renders outside .app, so carry the active theme context onto the
   // overlay itself — that's what makes its tokens follow skin + accent + light/dark.
   const theme = useUiStore((s) => s.theme);
   const accent = useUiStore((s) => s.accent);
   const skin = useUiStore((s) => s.skin);
-  // Empty, not a prefilled address: this used to ship a hardcoded developer LAN IP, which every
-  // new user had to notice and delete. The placeholder below shows the expected shape instead.
-  const [baseUrl, setBaseUrl] = useState("");
-  const [username, setUsername] = useState("");
+  // A saved server means launch-time auto-connect gave up (the panel isn't shown while it is
+  // still trying), so offer to retry that server and prefill the form from it: the user then
+  // only needs the password, and `addAndConnect` refreshes the saved entry rather than adding
+  // a duplicate. "add" mode is for a new server and stays blank.
+  const saved =
+    mode === "initial"
+      ? (serverList.servers.find((s) => s.id === serverList.activeId) ?? null)
+      : null;
+  // Empty when nothing is saved, not a prefilled address: this used to ship a hardcoded
+  // developer LAN IP, which every new user had to notice and delete. The placeholder below
+  // shows the expected shape instead.
+  const [baseUrl, setBaseUrl] = useState(saved?.baseUrl ?? "");
+  const [username, setUsername] = useState(saved?.username ?? "");
   const [password, setPassword] = useState("");
   const [serverName, setServerName] = useState("");
 
@@ -87,7 +98,7 @@ export function ConnectPanel({ mode = "initial", onSuccess, onCancel }: ConnectP
             value={baseUrl}
             onChange={(e) => setBaseUrl(e.target.value)}
             placeholder="http://192.168.1.10:4533"
-            autoFocus
+            autoFocus={!saved}
             required
           />
         </label>
@@ -108,6 +119,7 @@ export function ConnectPanel({ mode = "initial", onSuccess, onCancel }: ConnectP
             onChange={(e) => setPassword(e.target.value)}
             required
             autoComplete="current-password"
+            autoFocus={!!saved}
           />
         </label>
         <button
@@ -117,6 +129,16 @@ export function ConnectPanel({ mode = "initial", onSuccess, onCancel }: ConnectP
         >
           {status === "connecting" ? "CONNECTING…" : mode === "add" ? "ADD SERVER" : "CONNECT"}
         </button>
+        {saved && (
+          <button
+            type="button"
+            className="connect-btn"
+            disabled={status === "connecting"}
+            onClick={() => void connectById(saved.id)}
+          >
+            {status === "connecting" ? "CONNECTING…" : `RETRY ${saved.name}`}
+          </button>
+        )}
         {error && <div className="connect-err">✕ {error}</div>}
         {mode === "initial" && (
           <div className="connect-back" onClick={dismiss}>

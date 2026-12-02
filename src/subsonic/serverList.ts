@@ -225,6 +225,15 @@ export async function addServer(
   return entry;
 }
 
+/**
+ * Replace the stored password of an existing server entry. Used when the user re-enters the
+ * credentials of a server we already know, so the entry is refreshed in place instead of
+ * duplicated. Keeps the entry's existing Keychain key (`navidrome-<id>`).
+ */
+export async function setServerPassword(id: string, password: string): Promise<void> {
+  await invoke("secret_set", { key: keychainKey(id), value: password });
+}
+
 /** Remove a server entry and delete its password from the Keychain. */
 export async function removeServer(id: string): Promise<void> {
   const servers = loadServers().filter((s) => s.id !== id);
@@ -262,6 +271,38 @@ export async function getServerPassword(id: string): Promise<string | null> {
 }
 
 // ── Pure logic (unit-testable, no Tauri invoke) ───────────────────────────────
+
+/**
+ * Normalise a base URL for comparison only (never stored): trim, lowercase the scheme and
+ * host (both case-insensitive), drop trailing slashes. The path keeps its case, since a
+ * reverse-proxy sub-path such as `/Navidrome` is case-sensitive.
+ */
+export function normaliseBaseUrl(url: string): string {
+  const trimmed = url.trim();
+  const m = /^([a-z][a-z0-9+.-]*:\/\/)([^/?#]*)(.*)$/i.exec(trimmed);
+  if (!m) return trimmed.replace(/\/+$/, "");
+  return `${m[1].toLowerCase()}${m[2].toLowerCase()}${m[3]}`.replace(/\/+$/, "");
+}
+
+/**
+ * Pure function: find the saved server that is the same account as the one being added.
+ *
+ * Why this exists: after an app update macOS can block the startup connect while it re-asks
+ * for Local Network access, the user then retypes the same server into the form, and every
+ * such pass used to save a brand new entry. Same normalised URL and same username means it
+ * is the same account, so the caller refreshes that entry instead of adding another.
+ */
+export function findMatchingServer(
+  servers: ServerEntry[],
+  baseUrl: string,
+  username: string,
+): ServerEntry | null {
+  const url = normaliseBaseUrl(baseUrl);
+  const user = username.trim();
+  return (
+    servers.find((s) => normaliseBaseUrl(s.baseUrl) === url && s.username.trim() === user) ?? null
+  );
+}
 
 /**
  * Pure function: apply an add to a server list.

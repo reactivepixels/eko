@@ -12,6 +12,8 @@ import {
   applyRenameServer,
   resolveActiveAfterRemove,
   buildMigratedList,
+  findMatchingServer,
+  normaliseBaseUrl,
   type ServerEntry,
 } from "./serverList";
 
@@ -180,5 +182,50 @@ describe("add → remove flow (pure)", () => {
     let servers = applyAddServer([], a);
     servers = applyRenameServer(servers, "a", "Castle");
     expect(servers[0].name).toBe("Castle");
+  });
+});
+
+// ── findMatchingServer ────────────────────────────────────────────────────────
+
+describe("findMatchingServer", () => {
+  const servers = [makeEntry("a", "Home", "http://192.168.1.10:4533")];
+
+  it("matches the same URL and username", () => {
+    expect(findMatchingServer(servers, "http://192.168.1.10:4533", "admin")?.id).toBe("a");
+  });
+
+  it("ignores trailing slashes and surrounding whitespace", () => {
+    expect(findMatchingServer(servers, " http://192.168.1.10:4533/// ", "admin")?.id).toBe("a");
+  });
+
+  it("ignores the case of the scheme and host", () => {
+    const list = [makeEntry("b", "NAS", "http://nas.local:4533")];
+    expect(findMatchingServer(list, "HTTP://NAS.Local:4533", "admin")?.id).toBe("b");
+  });
+
+  it("does not match a different username", () => {
+    expect(findMatchingServer(servers, "http://192.168.1.10:4533", "guest")).toBeNull();
+  });
+
+  it("does not match a different host, port or scheme", () => {
+    expect(findMatchingServer(servers, "http://192.168.1.11:4533", "admin")).toBeNull();
+    expect(findMatchingServer(servers, "http://192.168.1.10:4534", "admin")).toBeNull();
+    expect(findMatchingServer(servers, "https://192.168.1.10:4533", "admin")).toBeNull();
+  });
+
+  it("keeps the case of the path", () => {
+    const list = [makeEntry("c", "Proxy", "https://host/Navidrome")];
+    expect(findMatchingServer(list, "https://host/navidrome", "admin")).toBeNull();
+    expect(findMatchingServer(list, "https://HOST/Navidrome/", "admin")?.id).toBe("c");
+  });
+
+  it("returns null for an empty list", () => {
+    expect(findMatchingServer([], "http://x", "admin")).toBeNull();
+  });
+});
+
+describe("normaliseBaseUrl", () => {
+  it("passes through a value with no scheme apart from trimming slashes", () => {
+    expect(normaliseBaseUrl(" host:4533/ ")).toBe("host:4533");
   });
 });
