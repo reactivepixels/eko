@@ -4,6 +4,7 @@ mod commands;
 #[cfg(target_os = "macos")]
 mod media;
 mod player;
+mod secrets;
 mod stream;
 
 // The offline cache (`offline`) and the parametric EQ (`param_eq`) live in `eko_core`;
@@ -320,158 +321,6 @@ fn apply_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-// ── Credential persistence (Keychain primary, file mirror fallback) ─────────────
-//
-// The macOS Keychain is the primary, secure credential store. But an UNSIGNED build
-// run under Gatekeeper app-translocation (e.g. a DMG downloaded from GitHub before we
-// have an Apple Developer ID) is mounted from a random read-only path and gets an
-// unstable code identity — so Keychain items written in one launch cannot be read
-// back in the next, and logins appear "not persisted". (Server *metadata* in the
-// WebView's localStorage survives because it's keyed to the bundle id, not the path;
-// the Keychain ACL is keyed to the code signature, which is what breaks.)
-//
-// To make credentials survive relaunch TODAY we mirror them to a 0600 JSON file under
-// the app data dir — which is bundle-id-keyed and therefore stable across
-// translocation — and fall back to it when the Keychain read misses. Values are
-// lightly obfuscated (XOR + base64) so the file isn't casually readable; this is NOT
-// cryptography — the OS file permissions are the real protection. Once Developer ID
-// signing lands, the Keychain round-trips and this becomes a redundant mirror we can
-// encrypt or drop. This path serves multi-server credential storage.
-
-const SECRET_PAD: &[u8] = b"eko-secret-pad-v1-not-for-real-security";
-
-/// Detect Gatekeeper app-translocation: a translocated (unsigned/quarantined) bundle
-/// runs from `…/AppTranslocation/…`, where the Keychain neither persists nor reads
-/// reliably (and can raise auth prompts). When translocated we skip the Keychain
-/// entirely and use the file mirror.
-fn keychain_usable() -> bool {
-    std::env::current_exe()
-        .map(|p| !p.to_string_lossy().contains("/AppTranslocation/"))
-        .unwrap_or(true)
-}
-
-fn obfuscate(value: &str) -> String {
-    use base64::Engine;
-    let bytes: Vec<u8> = value
-        .as_bytes()
-        .iter()
-        .enumerate()
-        .map(|(i, b)| b ^ SECRET_PAD[i % SECRET_PAD.len()])
-        .collect();
-    base64::engine::general_purpose::STANDARD.encode(bytes)
-}
-
-fn deobfuscate(encoded: &str) -> Option<String> {
-    use base64::Engine;
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(encoded)
-        .ok()?;
-    let plain: Vec<u8> = bytes
-        .iter()
-        .enumerate()
-        .map(|(i, b)| b ^ SECRET_PAD[i % SECRET_PAD.len()])
-        .collect();
-    String::from_utf8(plain).ok()
-}
-
-fn secrets_path(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
-    app.path()
-        .app_data_dir()
-        .ok()
-        .map(|d| d.join("secrets.json"))
-}
-
-fn read_file_secrets(app: &tauri::AppHandle) -> std::collections::HashMap<String, String> {
-    secrets_path(app)
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .and_then(|raw| serde_json::from_str(&raw).ok())
-        .unwrap_or_default()
-}
-
-fn write_file_secrets(app: &tauri::AppHandle, map: &std::collections::HashMap<String, String>) {
-    let Some(path) = secrets_path(app) else {
-        return;
-    };
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let Ok(raw) = serde_json::to_string(map) else {
-        return;
-    };
-    let _ = write_private_file(&path, raw.as_bytes());
-}
-
-/// Write `bytes` to `path`, creating it readable by the owner only from the first byte
-/// (no window where a fresh file has the default umask). A file that already exists keeps
-/// its content replaced and is tightened to 0600 as well.
-fn write_private_file(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
-    use std::io::Write;
-    let existed = path.exists();
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut file = options.open(path)?;
-    // `mode` only applies when the file is created. One that was already there keeps its old
-    // permissions, so tighten those.
-    #[cfg(unix)]
-    if existed {
-        use std::os::unix::fs::PermissionsExt;
-        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-    }
-    #[cfg(not(unix))]
-    let _ = existed;
-    file.write_all(bytes)
-}
-
-/// Store `value` for `key` — in the Keychain (when usable) and always in the file
-/// mirror so it survives relaunch on unsigned builds.
-#[tauri::command]
-fn secret_set(app: tauri::AppHandle, key: String, value: String) -> Result<(), String> {
-    if keychain_usable() {
-        if let Ok(entry) = keyring::Entry::new("com.reactivepixels.eko", &key) {
-            let _ = entry.set_password(&value);
-        }
-    }
-    let mut map = read_file_secrets(&app);
-    map.insert(key, obfuscate(&value));
-    write_file_secrets(&app, &map);
-    Ok(())
-}
-
-/// Retrieve a secret: prefer the Keychain (authoritative on signed builds), fall back
-/// to the file mirror. Returns `None` when neither has it.
-#[tauri::command]
-fn secret_get(app: tauri::AppHandle, key: String) -> Result<Option<String>, String> {
-    if keychain_usable() {
-        if let Ok(entry) = keyring::Entry::new("com.reactivepixels.eko", &key) {
-            if let Ok(v) = entry.get_password() {
-                return Ok(Some(v));
-            }
-        }
-    }
-    Ok(read_file_secrets(&app)
-        .get(&key)
-        .and_then(|v| deobfuscate(v)))
-}
-
-/// Delete a secret from both stores; idempotent.
-#[tauri::command]
-fn secret_delete(app: tauri::AppHandle, key: String) -> Result<(), String> {
-    if keychain_usable() {
-        if let Ok(entry) = keyring::Entry::new("com.reactivepixels.eko", &key) {
-            let _ = entry.delete_credential(); // ignore NoEntry / errors — best-effort
-        }
-    }
-    let mut map = read_file_secrets(&app);
-    map.remove(&key);
-    write_file_secrets(&app, &map);
-    Ok(())
-}
-
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let mut builder = tauri::Builder::default()
@@ -626,9 +475,9 @@ pub fn run() {
             commands::signal::signal_replaygain,
             set_stream_origin,
             // ── Keychain commands (multi-server credential storage) ──
-            secret_set,
-            secret_get,
-            secret_delete,
+            secrets::secret_set,
+            secrets::secret_get,
+            secrets::secret_delete,
             // ── Visualizer menu sync ───
             sync_visualizer,
             // ── OpenSubsonic (`eko-net`; credentials never reach the webview) ──
@@ -726,35 +575,5 @@ mod menu_tests {
             skins_menu_checked("theme:dark", "studio", "cyan", "light"),
             Some(false)
         );
-    }
-}
-
-#[cfg(all(test, unix))]
-mod secrets_file_tests {
-    use super::write_private_file;
-    use std::os::unix::fs::PermissionsExt;
-
-    #[test]
-    fn a_new_secrets_file_is_owner_only() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("secrets.json");
-        // The mode must come from the create call itself: nothing chmods a new file later,
-        // and the usual umask (022) would otherwise leave it 0644.
-        write_private_file(&path, b"{}").unwrap();
-        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode, 0o600);
-        assert_eq!(std::fs::read(&path).unwrap(), b"{}");
-    }
-
-    #[test]
-    fn an_existing_loose_file_is_tightened_and_replaced() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("secrets.json");
-        std::fs::write(&path, b"old old old").unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
-        write_private_file(&path, b"{}").unwrap();
-        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode, 0o600);
-        assert_eq!(std::fs::read(&path).unwrap(), b"{}");
     }
 }

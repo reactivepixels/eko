@@ -63,22 +63,10 @@ mockito = "1"
 # `keyring` needs an explicit per-platform backend feature. With none enabled it
 # resolves to the crate's in-memory **mock** store, which would make
 # `eko-cli login` appear to work and forget the password the moment the process
-# exits. (`crates/eko-tauri`'s featureless `keyring = "3"` is exactly that; its
-# secrets really live in its own obfuscated `secrets.json` mirror. One more
-# reason this crate does not share that namespace: see `src/server.rs`.)
-#
-# CAUTION: enabling a backend here changes what a *workspace* build resolves.
-# Cargo unifies features per package across the whole workspace, so `keyring` is
-# built once, with the union of everyone's features. `crates/eko-tauri` depends
-# on a featureless `keyring = "3"` and its shipped binary links the mock; but a
-# `cargo test` from `src-tauri/` (the project gate, and `ci.yml`) builds this
-# crate too, so the single `keyring` rlib that `eko-tauri` links is now the
-# **real** login keychain. Gate and ship no longer agree, and the gate can no
-# longer detect the mock. Before you write a test that reaches `keyring::Entry`:
-# on a developer machine it will read and write the real login keychain, and in
-# CI it can raise an auth prompt or fail on a locked keyring. The real fix is for
-# `eko-tauri` to enable a backend too: a migration decision, not something to
-# paper over from here.
+# exits. `crates/eko-tauri` enables `apple-native` too, so a workspace build and
+# the shipped app link the same real backend. Before you write a test that
+# reaches `keyring::Entry`: on a developer machine it will read and write the real
+# login keychain, and in CI it can raise an auth prompt or fail on a locked keyring.
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { version = "3", features = ["apple-native"] }
 
