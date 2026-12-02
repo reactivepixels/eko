@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useSubsonic } from "../subsonic/useSubsonic";
 import { useUiStore } from "../store/useUiStore";
 import type { SubsonicConfig } from "../subsonic/nativeSubsonic";
+import { EkoWordmark } from "../player/EkoWordmark";
 
 interface ConnectPanelProps {
   /**
@@ -74,7 +75,9 @@ export function ConnectPanel({ mode = "initial", onSuccess, onCancel }: ConnectP
     >
       <form className="connect-card" onSubmit={submit} onClick={(e) => e.stopPropagation()}>
         <div className="connect-head">
-          <div className="connect-brand">EKO</div>
+          <div className="connect-brand">
+            <EkoWordmark height={16} />
+          </div>
           <div
             className="connect-close"
             onClick={dismiss}
