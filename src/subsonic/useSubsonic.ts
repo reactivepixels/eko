@@ -21,6 +21,8 @@ import type { Track } from "../types";
 import {
   getServerList,
   addServer,
+  findMatchingServer,
+  setServerPassword,
   removeServer,
   renameServer,
   setActiveServerId,
@@ -42,6 +44,18 @@ function setStreamOrigin(baseUrl: string | null) {
     }
   }
   void invoke("set_stream_origin", { origin });
+}
+
+/**
+ * True when a connect failure means "couldn't reach the server" (DNS, refused, timeout, the
+ * macOS Local Network block) rather than "the server answered and said no". Only these are
+ * worth retrying: a wrong password stays wrong however many times it is sent.
+ */
+export function isTransportError(e: unknown): boolean {
+  const raw = e instanceof Error ? e.message : String(e);
+  return /sending request|failed to fetch|load failed|trying to connect|dns error|timed out|timeout|connection (refused|reset|closed)|network|unreachable|not permitted/i.test(
+    raw,
+  );
 }
 
 /**
@@ -67,11 +81,7 @@ function setStreamOrigin(baseUrl: string | null) {
  */
 function friendlyConnectError(e: unknown, baseUrl: string): string {
   const raw = e instanceof Error ? e.message : String(e);
-  const isTransport =
-    /sending request|failed to fetch|load failed|trying to connect|dns error|timed out|timeout|connection (refused|reset|closed)|network|unreachable|not permitted/i.test(
-      raw,
-    );
-  if (isTransport) {
+  if (isTransportError(e)) {
     let host = baseUrl;
     try {
       host = new URL(baseUrl).host;
@@ -175,6 +185,16 @@ function freshLibrary() {
 
 /** Bumped on every connect/disconnect so a slow in-flight page load can detect it's stale. */
 let loadGen = 0;
+/**
+ * Waits between launch-time connect retries, about 30s in total. On the first launch after an
+ * update macOS re-asks for Local Network access and blocks LAN traffic until the user clicks
+ * Allow, so the window has to be long enough for a person to notice the prompt.
+ */
+const RECONNECT_DELAYS_MS = [1000, 2000, 4000, 8000, 15000];
+/** Set by `connect` when its last failure was a transport error; read by `autoConnect`. */
+let lastConnectWasTransport = false;
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
 /** Bumped on every search so a slow in-flight search can detect it's been superseded. */
 let searchGen = 0;
 
@@ -225,6 +245,12 @@ interface SubsonicState {
   // ── Multi-server ───────────────────────────────────────────────────────────
   /** The server list metadata (no passwords). */
   serverList: ServerList;
+  /**
+   * True while the launch-time `autoConnect` (retries included) is running. `connected` is
+   * false for that whole stretch, so without this the blank connect form flashed up on
+   * every launch and, after an update, stayed up long enough to invite a retype.
+   */
+  autoConnecting: boolean;
   /** Whether the manage-servers panel is open. */
   manageOpen: boolean;
 
@@ -351,6 +377,26 @@ async function loadRemainingAlbums(
   if (gen === loadGen) set({ albumsLoading: false });
 }
 
+/**
+ * Run a connect attempt at launch, retrying while it fails with a transport error.
+ *
+ * Auth failures are final. Each attempt bumps `loadGen`, so after a failure we remember the
+ * value it left behind: if it has moved by the time the delay is over, the user connected,
+ * switched or added a server in the meantime and owns the connection now, so we stop.
+ */
+async function connectWithRetry(attempt: () => Promise<boolean>): Promise<void> {
+  lastConnectWasTransport = false;
+  let ok = await attempt();
+  for (const delay of RECONNECT_DELAYS_MS) {
+    if (ok || !lastConnectWasTransport) return;
+    const gen = loadGen;
+    await sleep(delay);
+    if (gen !== loadGen) return;
+    lastConnectWasTransport = false;
+    ok = await attempt();
+  }
+}
+
 export const useSubsonic = create<SubsonicState>((set, get) => ({
   connected: false,
   status: "idle",
@@ -365,6 +411,9 @@ export const useSubsonic = create<SubsonicState>((set, get) => ({
   searchResults: null,
   searching: false,
   serverList: getServerList(),
+  // True until `autoConnect` has run its course: it is called once at launch, and the first
+  // render happens before it starts.
+  autoConnecting: true,
   manageOpen: false,
 
   connect: async (cfg) => {
@@ -411,6 +460,7 @@ export const useSubsonic = create<SubsonicState>((set, get) => ({
       // teardown can now interleave with a winner's setup rather than running to
       // completion synchronously. The success path has always had this guard.
       if (gen !== loadGen) return false;
+      lastConnectWasTransport = isTransportError(e);
       await setConfig(null).catch(() => {
         /* clearing must not mask the original failure */
       });
@@ -445,29 +495,32 @@ export const useSubsonic = create<SubsonicState>((set, get) => ({
   },
 
   autoConnect: async () => {
-    // Step 1: migrate the legacy single-server entry if present.
-    const migrated = await migrateLegacyServer();
+    set({ autoConnecting: true });
+    try {
+      // Step 1: migrate the legacy single-server entry if present.
+      const migrated = await migrateLegacyServer();
 
-    // Refresh the server list after potential migration.
-    const list = getServerList();
-    set({ serverList: list });
+      // Refresh the server list after potential migration.
+      const list = getServerList();
+      set({ serverList: list });
 
-    if (migrated) {
-      // We just migrated — connect using the migrated password directly.
-      if (migrated.password) {
-        await get().connect({
-          baseUrl: migrated.baseUrl,
-          username: migrated.username,
-          password: migrated.password,
-        });
-        setActiveServerId(migrated.id);
+      if (migrated) {
+        // We just migrated, so connect using the migrated password directly.
+        if (migrated.password) {
+          const { baseUrl, username, password } = migrated;
+          await connectWithRetry(() => get().connect({ baseUrl, username, password }));
+          setActiveServerId(migrated.id);
+        }
+        return;
       }
-      return;
-    }
 
-    // Step 2: connect to the active server (or first in list).
-    if (!list.activeId) return;
-    await get().connectById(list.activeId);
+      // Step 2: connect to the active server (or first in list).
+      if (!list.activeId) return;
+      const activeId = list.activeId;
+      await connectWithRetry(() => get().connectById(activeId));
+    } finally {
+      set({ autoConnecting: false });
+    }
   },
 
   disconnect: async () => {
@@ -501,11 +554,20 @@ export const useSubsonic = create<SubsonicState>((set, get) => ({
       const albums = await fetchFirstAlbumPage();
       if (gen !== loadGen) return false; // superseded while we were connecting
 
-      // Persist the new server entry.
-      const entry = await addServer(
-        { name, baseUrl: cfg.baseUrl, username: cfg.username },
-        cfg.password,
-      );
+      // Persist the server. If this is a server we already have (same URL and username,
+      // typically retyped after a blocked launch-time connect), refresh its password and
+      // reuse the entry instead of saving a duplicate.
+      const existing = findMatchingServer(getServerList().servers, cfg.baseUrl, cfg.username);
+      let entry: ServerEntry;
+      if (existing) {
+        await setServerPassword(existing.id, cfg.password);
+        entry = existing;
+      } else {
+        entry = await addServer(
+          { name, baseUrl: cfg.baseUrl, username: cfg.username },
+          cfg.password,
+        );
+      }
       setActiveServerId(entry.id);
       const list = getServerList();
 

@@ -18,6 +18,7 @@ import "./App.css";
 function App() {
   const source = useUiStore((s) => s.source);
   const connected = useSubsonic((s) => s.connected);
+  const autoConnecting = useSubsonic((s) => s.autoConnecting);
   const compact = useUiStore((s) => s.compact);
 
   useEffect(() => {
@@ -204,7 +205,9 @@ function App() {
   return (
     <>
       <PlayerApp />
-      {source === "server" && !connected && <ConnectPanel />}
+      {/* Not while the launch-time connect is still trying (it retries for ~30s): the form
+          would be blank and invites retyping a server we already have. */}
+      {source === "server" && !connected && !autoConnecting && <ConnectPanel />}
       <ManageServersPanel />
     </>
   );
