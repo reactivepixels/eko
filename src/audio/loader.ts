@@ -2,7 +2,8 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
 import type { Track, TrackMetadata } from "../types";
 
-export const AUDIO_EXTENSIONS = ["mp3", "m4a", "aac", "wav", "aiff", "aif", "flac", "ogg", "opus"];
+// Only formats the engine can decode. Symphonia 0.5 has no Opus decoder.
+export const AUDIO_EXTENSIONS = ["mp3", "m4a", "aac", "wav", "aiff", "aif", "flac", "ogg"];
 
 const MIME_BY_EXT: Record<string, string> = {
   mp3: "audio/mpeg",

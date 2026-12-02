@@ -181,8 +181,12 @@ pub fn read_cover(path: String) -> Result<Option<String>, String> {
 /// asserts equality with this one. While this was private the CLI's guard was
 /// tautological: it could only compare against a literal duplicated inside its own
 /// assertion, so a format added here went unnoticed.
+///
+/// Only list formats the engine can decode. Symphonia 0.5 has no Opus or WMA
+/// decoder, so `.opus` and `.wma` files are left out: listing them filled the
+/// library with tracks that failed the moment you pressed play.
 pub const AUDIO_EXTS: &[&str] = &[
-    "flac", "mp3", "m4a", "aac", "wav", "aiff", "aif", "ogg", "opus", "wma", "alac",
+    "flac", "mp3", "m4a", "aac", "wav", "aiff", "aif", "ogg", "alac",
 ];
 
 fn walk(dir: &Path, out: &mut Vec<String>, depth: u32) {
@@ -227,7 +231,18 @@ pub fn scan_music_folder(path: String) -> Result<Vec<TrackMetadata>, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_rg_gain_db;
+    use super::{parse_rg_gain_db, AUDIO_EXTS};
+
+    /// Symphonia 0.5 cannot decode these, so the scanner must not list them.
+    #[test]
+    fn scanner_skips_formats_the_engine_cannot_decode() {
+        for ext in ["opus", "wma"] {
+            assert!(
+                !AUDIO_EXTS.contains(&ext),
+                "{ext} is listed but not decodable"
+            );
+        }
+    }
 
     #[test]
     fn parses_replaygain_gain_strings() {

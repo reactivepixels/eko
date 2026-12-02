@@ -49,7 +49,7 @@ is throttled by macOS, so anything that depended on it would stall.
                            ▼
 ┌──────────────────────────────────────────────────────────────────────────┐
 │  DECODE  (symphonia)                                                     │
-│  Probe format → select decoder (FLAC/ALAC/MP3/AAC/WAV/AIFF/OGG/Opus)   │
+│  Probe format → select decoder (FLAC/ALAC/MP3/AAC/WAV/AIFF/OGG Vorbis) │
 │  Decode packets → interleaved f32 samples at src_rate / src_channels    │
 │  Convert to f32 / interleave / channel-map                              │
 │  Append to Mutex<Vec<f32>> shared buffer (growing, random-access)       │
