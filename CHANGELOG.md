@@ -8,6 +8,12 @@ The project is pre-1.0: the API and feature set are still settling.
 
 ## [Unreleased]
 
+## [0.5.5] - 2026-12-02
+
+### Changed
+- **EKO has a new logo.** The app icon, the wordmark in the top bar and the connect screen are
+  all new. The O now carries a nested inner ring and an echo, which is what the name is about.
+
 ## [0.5.4] - 2026-12-02
 
 ### Security
@@ -438,7 +444,8 @@ Security + robustness hardening over the v0.1.0 preview (no feature regressions)
   RG fields, so `engine_set_replaygain` always received no gain. Both track builders
   (`loader.ts` and `useLocal.ts`) now carry the ReplayGain fields through. (Caught by ear.)
 
-[Unreleased]: https://github.com/reactivepixels/eko/compare/v0.5.4...HEAD
+[Unreleased]: https://github.com/reactivepixels/eko/compare/v0.5.5...HEAD
+[0.5.5]: https://github.com/reactivepixels/eko/compare/v0.5.4...v0.5.5
 [0.5.4]: https://github.com/reactivepixels/eko/compare/v0.5.3...v0.5.4
 [0.5.3]: https://github.com/reactivepixels/eko/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/reactivepixels/eko/compare/v0.5.1...v0.5.2
