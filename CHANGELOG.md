@@ -8,6 +8,18 @@ The project is pre-1.0: the API and feature set are still settling.
 
 ## [Unreleased]
 
+## [0.5.4] - 2026-12-02
+
+### Security
+- **Server passwords are now kept in the macOS Keychain.** Earlier versions stored them in a
+  private file in EKO's app data folder, readable only by your account but not encrypted. Your
+  saved password moves into the Keychain the first time EKO reads it, so you stay logged in.
+  The file is now only a fallback for when the Keychain can't be used.
+
+### Fixed
+- **The library no longer lists Opus and WMA files.** EKO can't decode either format yet, so
+  those tracks failed as soon as you pressed play.
+
 ## [0.5.3] - 2026-12-02
 
 ### Fixed
@@ -426,7 +438,8 @@ Security + robustness hardening over the v0.1.0 preview (no feature regressions)
   RG fields, so `engine_set_replaygain` always received no gain. Both track builders
   (`loader.ts` and `useLocal.ts`) now carry the ReplayGain fields through. (Caught by ear.)
 
-[Unreleased]: https://github.com/reactivepixels/eko/compare/v0.5.3...HEAD
+[Unreleased]: https://github.com/reactivepixels/eko/compare/v0.5.4...HEAD
+[0.5.4]: https://github.com/reactivepixels/eko/compare/v0.5.3...v0.5.4
 [0.5.3]: https://github.com/reactivepixels/eko/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/reactivepixels/eko/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/reactivepixels/eko/compare/v0.5.0...v0.5.1
