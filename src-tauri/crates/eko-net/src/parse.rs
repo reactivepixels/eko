@@ -333,6 +333,33 @@ pub fn lyrics_legacy(sr: &Value) -> Result<LyricsResult, SubsonicError> {
     })
 }
 
+/// OpenSubsonic `getScanStatus` -> `scanStatus.{scanning, count, lastScan}`.
+pub fn scan_status(sr: &Value) -> Result<crate::types::ScanStatus, SubsonicError> {
+    let obj = match sr.get("scanStatus") {
+        Some(v) if v.is_object() => v,
+        _ => return Ok(crate::types::ScanStatus::default()),
+    };
+    let scanning = obj
+        .get("scanning")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let count = obj.get("count").and_then(|v| {
+        v.as_u64()
+            .or_else(|| v.as_str().and_then(|s| s.parse::<u64>().ok()))
+    });
+    let last_scan = obj
+        .get("lastScan")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    Ok(crate::types::ScanStatus {
+        scanning,
+        count,
+        last_scan,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

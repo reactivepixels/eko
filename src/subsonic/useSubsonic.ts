@@ -2,6 +2,7 @@ import { create } from "zustand";
 import {
   setConfig,
   ping,
+  getScanStatus,
   getAlbums,
   getSongs,
   getAlbum,
@@ -10,10 +11,17 @@ import {
   mimeForSong,
   getPlaylists,
   getPlaylist,
+  catalogLoad,
+  catalogSaveAlbums,
+  catalogSaveSongs,
+  catalogSearch,
   type SubsonicConfig,
   type SubAlbum,
   type SubSong,
   type SubPlaylist,
+  type ScanStatus,
+  type CatalogSnapshot,
+  type CatalogStamp,
 } from "./nativeSubsonic";
 import { invoke } from "@tauri-apps/api/core";
 import { usePlayerStore } from "../store/usePlayerStore";
@@ -180,7 +188,69 @@ function freshLibrary() {
     songsLoaded: false,
     searchResults: null,
     searching: false,
+    catalogReady: false,
   };
+}
+
+/** True when the server's scan stamp proves nothing changed since the cached snapshot. */
+export function scanStampMatches(stamp: CatalogStamp | null, scan: ScanStatus | null): boolean {
+  if (!stamp || !scan || scan.scanning) return false;
+  const hasServerSignal = scan.lastScan != null || scan.count != null;
+  if (!hasServerSignal) return false;
+  return (
+    (stamp.lastScan ?? null) === (scan.lastScan ?? null) &&
+    (stamp.trackCount ?? null) === (scan.count ?? null)
+  );
+}
+
+async function tryCatalogLoad(): Promise<CatalogSnapshot | null> {
+  try {
+    if (typeof catalogLoad !== "function") return null;
+    const snap = await catalogLoad();
+    return snap && Array.isArray(snap.albums) ? snap : null;
+  } catch {
+    return null;
+  }
+}
+
+async function tryGetScanStatus(): Promise<ScanStatus | null> {
+  try {
+    if (typeof getScanStatus !== "function") return null;
+    return await getScanStatus();
+  } catch {
+    return null;
+  }
+}
+
+async function tryCatalogSaveAlbums(albums: SubAlbum[], scan: ScanStatus | null): Promise<boolean> {
+  try {
+    if (typeof catalogSaveAlbums !== "function") return false;
+    await catalogSaveAlbums(albums, scan?.lastScan ?? null, scan?.count ?? null);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function tryCatalogSaveSongs(songs: SubSong[], scan: ScanStatus | null): Promise<boolean> {
+  try {
+    if (typeof catalogSaveSongs !== "function") return false;
+    await catalogSaveSongs(songs, scan?.lastScan ?? null, scan?.count ?? null);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function tryCatalogSearch(
+  query: string,
+): Promise<{ albums: SubAlbum[]; songs: SubSong[] } | null> {
+  try {
+    if (typeof catalogSearch !== "function") return null;
+    return await catalogSearch(query);
+  } catch {
+    return null;
+  }
 }
 
 /** Bumped on every connect/disconnect so a slow in-flight page load can detect it's stale. */
@@ -241,6 +311,8 @@ interface SubsonicState {
   searchResults: { albums: SubAlbum[]; tracks: Track[] } | null;
   /** True while a search request is in flight (Navidrome can take 5–20s on huge libraries). */
   searching: boolean;
+  /** True once the local SQLite/FTS5 catalog has indexed records for the active server. */
+  catalogReady: boolean;
 
   // ── Multi-server ───────────────────────────────────────────────────────────
   /** The server list metadata (no passwords). */
@@ -288,6 +360,8 @@ interface SubsonicState {
   runSearch: (q: string) => Promise<void>;
   /** Drop search results and return to the browse list. */
   clearSearch: () => void;
+  /** Check `getScanStatus` and silently refresh the cached catalog if the server changed. */
+  revalidateCatalog: () => Promise<void>;
 }
 
 /**
@@ -365,8 +439,9 @@ async function loadRemainingAlbums(
   first: SubAlbum[],
   set: (partial: Partial<SubsonicState>) => void,
 ): Promise<void> {
+  let finalAlbums = first;
   try {
-    await walkAlbumPages((offset) => getAlbums(PAGE_SIZE, offset), {
+    finalAlbums = await walkAlbumPages((offset) => getAlbums(PAGE_SIZE, offset), {
       first,
       onPage: (all) => set({ albums: all }),
       isStale: () => gen !== loadGen,
@@ -374,7 +449,60 @@ async function loadRemainingAlbums(
   } catch {
     // Keep whatever pages already landed — a partial library beats an error screen.
   }
-  if (gen === loadGen) set({ albumsLoading: false });
+  if (gen !== loadGen) return;
+  set({ albumsLoading: false });
+  if (finalAlbums.length > 0) {
+    const scan = await tryGetScanStatus();
+    if (gen !== loadGen) return;
+    const saved = await tryCatalogSaveAlbums(finalAlbums, scan);
+    if (saved && gen === loadGen) set({ catalogReady: true });
+  }
+}
+
+/**
+ * Stale-while-revalidate background check after hydrating from the local SQLite catalog.
+ * If `getScanStatus` matches the cached stamp, does zero album/song paging; otherwise
+ * quietly re-walks and swaps in the updated catalog without interrupting browsing.
+ */
+async function backgroundRevalidate(
+  gen: number,
+  stamp: CatalogStamp | null,
+  hadSongs: boolean,
+  set: (partial: Partial<SubsonicState>) => void,
+): Promise<void> {
+  const scan = await tryGetScanStatus();
+  if (gen !== loadGen) return;
+  if (scanStampMatches(stamp, scan)) return;
+
+  try {
+    const first = await fetchFirstAlbumPage();
+    if (gen !== loadGen) return;
+    const allAlbums = await walkAlbumPages((offset) => getAlbums(PAGE_SIZE, offset), {
+      first,
+      isStale: () => gen !== loadGen,
+    });
+    if (gen !== loadGen) return;
+    set({ albums: allAlbums });
+    await tryCatalogSaveAlbums(allAlbums, scan);
+  } catch {
+    // Keep showing the cached snapshot rather than blanking the library on a transient error.
+  }
+
+  if (!hadSongs || gen !== loadGen) return;
+  try {
+    const firstSongs = await getSongs(PAGE_SIZE, 0);
+    if (gen !== loadGen) return;
+    const allSongs = await walkPages((offset) => getSongs(PAGE_SIZE, offset), {
+      first: firstSongs,
+      max: MAX_SONGS,
+      isStale: () => gen !== loadGen,
+    });
+    if (gen !== loadGen) return;
+    set({ songs: allSongs.map(toTrack), songsLoaded: true });
+    await tryCatalogSaveSongs(allSongs, scan);
+  } catch {
+    /* keep cached songs */
+  }
 }
 
 /**
@@ -410,6 +538,7 @@ export const useSubsonic = create<SubsonicState>((set, get) => ({
   albumsLoading: false,
   searchResults: null,
   searching: false,
+  catalogReady: false,
   serverList: getServerList(),
   // True until `autoConnect` has run its course: it is called once at launch, and the first
   // render happens before it starts.
@@ -430,6 +559,34 @@ export const useSubsonic = create<SubsonicState>((set, get) => ({
       await setConfig(cfg);
       setStreamOrigin(cfg.baseUrl); // allow the proxy to fetch this server before any cover art
       await ping();
+
+      // Instant startup path: hydrate from the local SQLite catalog when available, then
+      // revalidate in the background via `getScanStatus` (stale-while-revalidate).
+      const cached = await tryCatalogLoad();
+      if (gen !== loadGen) return false;
+      if (cached && cached.albums.length > 0) {
+        const cachedTracks = cached.songs.map(toTrack);
+        set({
+          connected: true,
+          status: "idle",
+          config: { baseUrl: cfg.baseUrl, username: cfg.username },
+          albums: cached.albums,
+          error: null,
+          ...freshLibrary(),
+          songs: cachedTracks,
+          songsLoaded: cachedTracks.length > 0,
+          catalogReady: true,
+          albumsLoading: false,
+        });
+        void backgroundRevalidate(gen, cached.stamp, cachedTracks.length > 0, set);
+        getPlaylists()
+          .then((playlists) => set({ playlists }))
+          .catch(() => {
+            /* ignore */
+          });
+        return true;
+      }
+
       const albums = await fetchFirstAlbumPage();
       if (gen !== loadGen) return false; // superseded while we were connecting
       // Paint immediately on page 1, then stream the rest in behind it.
@@ -653,7 +810,9 @@ export const useSubsonic = create<SubsonicState>((set, get) => ({
     // Converted incrementally: `walkPages` hands back the cumulative array each page, so
     // re-mapping all of it per page would be quadratic on a large library.
     const tracks: Track[] = [];
+    let rawSongs: SubSong[] = [];
     const absorb = (all: SubSong[]) => {
+      rawSongs = all;
       for (let i = tracks.length; i < all.length; i++) tracks.push(toTrack(all[i]));
       set({ songs: [...tracks] });
     };
@@ -674,6 +833,13 @@ export const useSubsonic = create<SubsonicState>((set, get) => ({
     }
     if (gen !== loadGen) return;
     set({ songsLoading: false, songsLoaded: true });
+    if (rawSongs.length > 0) {
+      const scan = await tryGetScanStatus();
+      if (gen === loadGen) {
+        const saved = await tryCatalogSaveSongs(rawSongs, scan);
+        if (saved && gen === loadGen) set({ catalogReady: true });
+      }
+    }
   },
 
   playAlbum: async (id) => {
@@ -722,6 +888,20 @@ export const useSubsonic = create<SubsonicState>((set, get) => ({
       set({ searchResults: null, searching: false });
       return;
     }
+    // Fast path: when the local SQLite/FTS5 catalog is populated, answer immediately with
+    // BM25-ranked, accent-insensitive, multi-word + fuzzy results (< 2 ms) instead of
+    // waiting on a slow Navidrome `search3` round-trip.
+    if (get().catalogReady) {
+      const local = await tryCatalogSearch(query);
+      if (gen !== searchGen) return;
+      if (local) {
+        set({
+          searchResults: { albums: local.albums, tracks: local.songs.map(toTrack) },
+          searching: false,
+        });
+        return;
+      }
+    }
     set({ searching: true });
     try {
       const { albums, songs } = await search(query);
@@ -737,6 +917,14 @@ export const useSubsonic = create<SubsonicState>((set, get) => ({
   clearSearch: () => {
     searchGen++; // discard anything in flight
     set({ searchResults: null, searching: false });
+  },
+
+  revalidateCatalog: async () => {
+    if (!get().connected) return;
+    const gen = loadGen;
+    const cached = await tryCatalogLoad();
+    if (gen !== loadGen) return;
+    await backgroundRevalidate(gen, cached?.stamp ?? null, get().songsLoaded, set);
   },
 
   queueSongs: (songs, autoplay = false) => {

@@ -27,7 +27,7 @@ use serde_json::Value;
 
 use crate::parse::{self, SubsonicError};
 use crate::types::{
-    AlbumDetail, AlbumListType, LyricsResult, PlaylistDetail, SearchResult, SubAlbum,
+    AlbumDetail, AlbumListType, LyricsResult, PlaylistDetail, ScanStatus, SearchResult, SubAlbum,
     SubArtistInfo, SubGenre, SubPlaylist, SubSong, SubStarred,
 };
 use crate::{auth, urls, Config};
@@ -439,5 +439,27 @@ impl Client {
             Ok(result) => Ok(result),
             Err(_) => Ok(LyricsResult::EMPTY),
         }
+    }
+
+    /// OpenSubsonic `getScanStatus` — lightweight server scan stamp (`scanning`, `count`,
+    /// `lastScan`) used to detect library changes without re-walking every album/song page.
+    pub fn get_scan_status(&self) -> Result<ScanStatus, SubsonicError> {
+        let payload = self.call("getScanStatus", &[])?;
+        parse::scan_status(&payload)
+    }
+
+    /// Non-secret cache key identifying this server + user (no password or auth token).
+    pub fn catalog_key(&self) -> String {
+        format!("{}::{}", urls::server_key(&self.cfg), self.cfg.username)
+    }
+
+    /// Re-sign an album's cover URL in memory (used when hydrating cached metadata from disk).
+    pub fn attach_album_urls(&self, album: &mut SubAlbum) {
+        urls::attach_album_urls(&self.cfg, album);
+    }
+
+    /// Re-sign a song's stream/download/cover URLs in memory (used when hydrating cached metadata).
+    pub fn attach_song_urls(&self, song: &mut SubSong) {
+        urls::attach_song_urls(&self.cfg, song);
     }
 }

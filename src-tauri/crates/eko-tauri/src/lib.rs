@@ -428,6 +428,16 @@ pub fn run() {
                     .unwrap_or_else(|_| std::path::PathBuf::from(".")),
             ));
 
+            let catalog_dir = h
+                .path()
+                .app_cache_dir()
+                .unwrap_or_else(|_| std::path::PathBuf::from("."));
+            let catalog_cache = eko_core::catalog::CatalogCache::init(&catalog_dir)
+                .expect("failed to initialize SQLite catalog cache");
+            app.manage(commands::catalog::CatalogState(std::sync::Arc::new(
+                catalog_cache,
+            )));
+
             Ok(())
         })
         // ── Command handler ─────────────────────────────────────────────────────
@@ -483,6 +493,12 @@ pub fn run() {
             // ── OpenSubsonic (`eko-net`; credentials never reach the webview) ──
             commands::subsonic::subsonic_set_config,
             commands::subsonic::subsonic_ping,
+            commands::subsonic::subsonic_get_scan_status,
+            commands::catalog::catalog_load,
+            commands::catalog::catalog_save_albums,
+            commands::catalog::catalog_save_songs,
+            commands::catalog::catalog_search,
+            commands::catalog::catalog_clear,
             commands::subsonic::subsonic_get_albums,
             commands::subsonic::subsonic_get_songs,
             commands::subsonic::subsonic_get_album,

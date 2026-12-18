@@ -162,6 +162,26 @@ export interface LyricsResult {
   unsynced: string | null; // plain text block (newline-separated)
 }
 
+export interface ScanStatus {
+  scanning: boolean;
+  count?: number;
+  lastScan?: string;
+}
+
+export interface CatalogStamp {
+  lastScan: string | null;
+  trackCount: number | null;
+  albumCount: number;
+  songCount: number;
+  updatedAt: number;
+}
+
+export interface CatalogSnapshot {
+  albums: SubAlbum[];
+  songs: SubSong[];
+  stamp: CatalogStamp | null;
+}
+
 // ── Cover art sizing ──────────────────────────────────────────────────────────
 
 /**
@@ -194,6 +214,63 @@ export async function setConfig(c: SubsonicConfig | null): Promise<void> {
 /** Verify the connection + credentials. */
 export async function ping(): Promise<void> {
   await lift(invoke<void>("subsonic_ping"));
+}
+
+/** OpenSubsonic `getScanStatus` — lightweight change-detection stamp for catalog caching. */
+export function getScanStatus(): Promise<ScanStatus> {
+  return lift(invoke<ScanStatus>("subsonic_get_scan_status"));
+}
+
+// ── Local SQLite + FTS5 catalog cache ─────────────────────────────────────────
+
+export function catalogLoad(): Promise<CatalogSnapshot> {
+  return lift(invoke<CatalogSnapshot>("catalog_load"));
+}
+
+export function catalogSaveAlbums(
+  albums: SubAlbum[],
+  lastScan?: string | null,
+  trackCount?: number | null,
+): Promise<void> {
+  return lift(
+    invoke<void>("catalog_save_albums", {
+      albums,
+      lastScan: lastScan ?? null,
+      trackCount: trackCount ?? null,
+    }),
+  );
+}
+
+export function catalogSaveSongs(
+  songs: SubSong[],
+  lastScan?: string | null,
+  trackCount?: number | null,
+): Promise<void> {
+  return lift(
+    invoke<void>("catalog_save_songs", {
+      songs,
+      lastScan: lastScan ?? null,
+      trackCount: trackCount ?? null,
+    }),
+  );
+}
+
+export function catalogSearch(
+  query: string,
+  albumLimit = 100,
+  songLimit = 200,
+): Promise<{ albums: SubAlbum[]; songs: SubSong[] }> {
+  return lift(
+    invoke<{ albums: SubAlbum[]; songs: SubSong[] }>("catalog_search", {
+      query,
+      albumLimit,
+      songLimit,
+    }),
+  );
+}
+
+export function catalogClear(): Promise<void> {
+  return lift(invoke<void>("catalog_clear"));
 }
 
 // ── Library ───────────────────────────────────────────────────────────────────

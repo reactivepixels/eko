@@ -16,6 +16,7 @@ lofty.workspace = true
 base64 = "0.22"
 image = { version = "0.25", default-features = false, features = ["bmp", "png", "jpeg", "webp"] }
 reqwest = { version = "0.12", features = ["blocking"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
 url = "2"
 
 [dev-dependencies]
