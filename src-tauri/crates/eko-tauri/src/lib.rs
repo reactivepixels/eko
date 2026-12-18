@@ -422,11 +422,12 @@ pub fn run() {
             // is verbatim what `OfflineCache::init` used to run against the handle —
             // changing it would silently relocate every existing user's offline library.
             // `init` still appends the `offline/` subdirectory itself.
-            app.manage(eko_core::offline::OfflineCache::init(
-                h.path()
-                    .app_cache_dir()
-                    .unwrap_or_else(|_| std::path::PathBuf::from(".")),
-            ));
+            let cache_dir = h
+                .path()
+                .app_cache_dir()
+                .unwrap_or_else(|_| std::path::PathBuf::from("."));
+            stream::init_cover_cache(cache_dir.clone());
+            app.manage(eko_core::offline::OfflineCache::init(cache_dir));
 
             Ok(())
         })
