@@ -895,6 +895,14 @@ body {
   margin: 0 -18px;
   align-content: start;
 }
+.grid.grid-virtual {
+  display: block;
+}
+.grid-slice {
+  display: grid;
+  gap: 22px;
+  align-content: start;
+}
 .card {
   cursor: pointer;
 }
@@ -1109,7 +1117,9 @@ body {
   display: flex;
   align-items: center;
   gap: 14px;
-  padding: 9px 12px;
+  height: 36px;
+  box-sizing: border-box;
+  padding: 0 12px;
   border-radius: 10px;
   cursor: pointer;
   font-size: 13px;
@@ -2279,6 +2289,8 @@ body {
   display: flex;
   align-items: center;
   gap: 11px;
+  height: 56px;
+  box-sizing: border-box;
   padding: 8px;
   border-radius: 12px;
   cursor: pointer;
