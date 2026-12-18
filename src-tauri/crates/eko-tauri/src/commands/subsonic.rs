@@ -42,7 +42,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use eko_net::types::{
-    AlbumDetail, AlbumListType, LyricsResult, PlaylistDetail, SearchResult, SubAlbum,
+    AlbumDetail, AlbumListType, LyricsResult, PlaylistDetail, ScanStatus, SearchResult, SubAlbum,
     SubArtistInfo, SubGenre, SubPlaylist, SubSong, SubStarred,
 };
 use eko_net::{Client, Config};
@@ -146,6 +146,13 @@ pub async fn subsonic_set_config(
 #[tauri::command]
 pub async fn subsonic_ping(state: tauri::State<'_, SubsonicClient>) -> Result<(), String> {
     run(&state, |c| c.ping()).await
+}
+
+#[tauri::command]
+pub async fn subsonic_get_scan_status(
+    state: tauri::State<'_, SubsonicClient>,
+) -> Result<ScanStatus, String> {
+    run(&state, |c| c.get_scan_status()).await
 }
 
 /// `getAlbumList2` with `type=alphabeticalByArtist` — the main library listing.
