@@ -7,11 +7,158 @@
 //! Allow-Origin: *`, the `<audio>` element is never cross-origin tainted, so the Web Audio
 //! EQ + spectrum keep working — unlike pointing `<audio>` straight at Navidrome.
 
+use std::collections::{HashMap, VecDeque};
+use std::path::PathBuf;
+use std::sync::{Mutex, OnceLock};
+
 use tauri::http::{header, Response, StatusCode};
 
 /// Bytes served per response. Small enough that the first chunk arrives fast, large
 /// enough to avoid an excessive number of follow-up range requests.
 const CHUNK: u64 = 1024 * 1024;
+
+/// Maximum cover thumbnails held in RAM (~400 × ~30 KB ≈ 12 MB).
+const MAX_MEM_COVERS: usize = 400;
+
+/// Shared HTTP client with connection pooling so cover fetches reuse keep-alive / HTTP/2
+/// sockets instead of running a fresh TCP + TLS handshake per album card.
+fn shared_client() -> &'static reqwest::Client {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    CLIENT.get_or_init(reqwest::Client::new)
+}
+
+#[derive(Clone)]
+struct CachedCover {
+    content_type: String,
+    bytes: Vec<u8>,
+}
+
+struct CoverMemCache {
+    map: HashMap<String, CachedCover>,
+    order: VecDeque<String>,
+}
+
+impl CoverMemCache {
+    fn new() -> Self {
+        Self {
+            map: HashMap::new(),
+            order: VecDeque::new(),
+        }
+    }
+
+    fn get(&mut self, key: &str) -> Option<CachedCover> {
+        let val = self.map.get(key)?.clone();
+        if let Some(pos) = self.order.iter().position(|k| k == key) {
+            self.order.remove(pos);
+            self.order.push_back(key.to_string());
+        }
+        Some(val)
+    }
+
+    fn put(&mut self, key: String, val: CachedCover) {
+        if self.map.contains_key(&key) {
+            if let Some(pos) = self.order.iter().position(|k| k == &key) {
+                self.order.remove(pos);
+            }
+        } else if self.map.len() >= MAX_MEM_COVERS {
+            if let Some(oldest) = self.order.pop_front() {
+                self.map.remove(&oldest);
+            }
+        }
+        self.order.push_back(key.clone());
+        self.map.insert(key, val);
+    }
+}
+
+fn cover_mem_cache() -> &'static Mutex<CoverMemCache> {
+    static MEM: OnceLock<Mutex<CoverMemCache>> = OnceLock::new();
+    MEM.get_or_init(|| Mutex::new(CoverMemCache::new()))
+}
+
+static COVER_DISK_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+/// Configure the on-disk cover thumbnail cache directory (`<app_cache_dir>/covers`).
+/// Called once during Tauri `setup()`; safe to ignore in tests.
+pub fn init_cover_cache(app_cache_dir: PathBuf) {
+    let dir = app_cache_dir.join("covers");
+    if std::fs::create_dir_all(&dir).is_ok() {
+        let _ = COVER_DISK_DIR.set(dir);
+    }
+}
+
+/// Deterministic, credential-free cache key for a `/getCoverArt` URL: `(origin, id, size)`.
+/// Strips username, salt, and auth token so covers hit the cache across sessions.
+fn cover_cache_key(src_url: &url::Url) -> Option<String> {
+    if !src_url.path().ends_with(COVER_ART_PATH_SUFFIX) {
+        return None;
+    }
+    let id = src_url
+        .query_pairs()
+        .find(|(k, _)| k == "id")
+        .map(|(_, v)| v.into_owned())
+        .filter(|s| !s.is_empty())?;
+    let size = src_url
+        .query_pairs()
+        .find(|(k, _)| k == "size")
+        .map(|(_, v)| v.into_owned())
+        .unwrap_or_else(|| eko_net::urls::DEFAULT_COVER_SIZE.to_string());
+    Some(format!(
+        "{}|{}|{}",
+        src_url.origin().ascii_serialization(),
+        id,
+        size
+    ))
+}
+
+/// Stable 64-bit FNV-1a hex filename for a cache key (filesystem-safe, no credentials).
+fn disk_stem(key: &str) -> String {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in key.as_bytes() {
+        h ^= u64::from(*b);
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    format!("{h:016x}")
+}
+
+fn read_disk_cover(key: &str) -> Option<CachedCover> {
+    let dir = COVER_DISK_DIR.get()?;
+    let stem = disk_stem(key);
+    let bytes = std::fs::read(dir.join(format!("{stem}.bin"))).ok()?;
+    if bytes.is_empty() {
+        return None;
+    }
+    let content_type = std::fs::read_to_string(dir.join(format!("{stem}.ct")))
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "image/jpeg".to_string());
+    Some(CachedCover {
+        content_type,
+        bytes,
+    })
+}
+
+fn write_disk_cover(key: &str, cover: &CachedCover) {
+    let Some(dir) = COVER_DISK_DIR.get() else {
+        return;
+    };
+    let stem = disk_stem(key);
+    let _ = std::fs::write(dir.join(format!("{stem}.bin")), &cover.bytes);
+    let _ = std::fs::write(dir.join(format!("{stem}.ct")), &cover.content_type);
+}
+
+fn cover_response(
+    cover: CachedCover,
+) -> Result<Response<Vec<u8>>, Box<dyn std::error::Error + Send + Sync>> {
+    let len = cover.bytes.len();
+    Ok(Response::builder()
+        .status(StatusCode::OK)
+        .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+        .header(header::CONTENT_TYPE, cover.content_type)
+        .header(header::CONTENT_LENGTH, len.to_string())
+        .header(header::CACHE_CONTROL, "private, max-age=86400")
+        .body(cover.bytes)?)
+}
 
 /// The Subsonic endpoint whose upstream URL takes a cover-art `size`.
 ///
@@ -122,6 +269,50 @@ async fn fetch(
     // Cover art only: fold the outer `?size=N` (or the default) into the upstream URL.
     apply_cover_size(&mut src_url, &parsed);
 
+    // Fast path for cover thumbnails: check in-memory LRU, then disk cache, then fetch via
+    // the shared pooled client (no Range header overhead on small images).
+    if let Some(cache_key) = cover_cache_key(&src_url) {
+        if let Some(hit) = cover_mem_cache()
+            .lock()
+            .ok()
+            .and_then(|mut c| c.get(&cache_key))
+        {
+            return cover_response(hit);
+        }
+        if let Some(hit) = read_disk_cover(&cache_key) {
+            if let Ok(mut c) = cover_mem_cache().lock() {
+                c.put(cache_key, hit.clone());
+            }
+            return cover_response(hit);
+        }
+
+        let upstream = shared_client().get(src_url.as_str()).send().await?;
+        let status = upstream.status();
+        let content_type = upstream
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("image/jpeg")
+            .to_string();
+        let bytes = upstream.bytes().await?.to_vec();
+        if status.is_success() && !bytes.is_empty() {
+            let entry = CachedCover {
+                content_type,
+                bytes,
+            };
+            if let Ok(mut c) = cover_mem_cache().lock() {
+                c.put(cache_key.clone(), entry.clone());
+            }
+            write_disk_cover(&cache_key, &entry);
+            return cover_response(entry);
+        }
+        return Ok(Response::builder()
+            .status(StatusCode::from_u16(status.as_u16()).unwrap_or(StatusCode::BAD_GATEWAY))
+            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+            .header(header::CONTENT_TYPE, content_type)
+            .body(bytes)?);
+    }
+
     // Where to start: the first number in `bytes=START-END` (or 0 for the initial load).
     let start: u64 = range
         .as_ref()
@@ -131,10 +322,9 @@ async fn fetch(
         .unwrap_or(0);
     let end = start + CHUNK - 1;
 
-    let client = reqwest::Client::new();
     // `src_url`, NOT the original `src` string: `apply_cover_size` may have rewritten it,
     // and fetching the raw string would silently discard the requested size.
-    let upstream = client
+    let upstream = shared_client()
         .get(src_url.as_str())
         .header(reqwest::header::RANGE, format!("bytes={start}-{end}"))
         .send()
@@ -330,5 +520,52 @@ mod tests {
             ]
         );
         assert_eq!(url.origin(), url::Url::parse(COVER).unwrap().origin());
+    }
+
+    #[test]
+    fn cover_cache_key_strips_credentials_and_ignores_audio_streams() {
+        let u1 = url::Url::parse(
+            "https://music.example.com/rest/getCoverArt?u=rod&t=secret1&s=salt1&id=al-1&size=300",
+        )
+        .unwrap();
+        let u2 = url::Url::parse(
+            "https://music.example.com/rest/getCoverArt?u=rod&t=secret2&s=salt2&id=al-1&size=300",
+        )
+        .unwrap();
+        let k1 = cover_cache_key(&u1).unwrap();
+        let k2 = cover_cache_key(&u2).unwrap();
+        assert_eq!(k1, k2);
+        assert!(!k1.contains("secret"));
+        assert!(!k1.contains("salt"));
+        assert!(!k1.contains("rod"));
+
+        let audio = url::Url::parse(AUDIO).unwrap();
+        assert!(cover_cache_key(&audio).is_none());
+    }
+
+    #[test]
+    fn cover_mem_cache_evicts_least_recently_used_entry() {
+        let mut cache = CoverMemCache::new();
+        for i in 0..MAX_MEM_COVERS {
+            cache.put(
+                format!("k-{i}"),
+                CachedCover {
+                    content_type: "image/jpeg".into(),
+                    bytes: vec![i as u8],
+                },
+            );
+        }
+        // Touch k-0 so k-1 becomes the LRU entry.
+        assert!(cache.get("k-0").is_some());
+        cache.put(
+            "k-new".into(),
+            CachedCover {
+                content_type: "image/jpeg".into(),
+                bytes: vec![42],
+            },
+        );
+        assert!(cache.get("k-0").is_some());
+        assert!(cache.get("k-1").is_none());
+        assert!(cache.get("k-new").is_some());
     }
 }
