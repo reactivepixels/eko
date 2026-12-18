@@ -2127,6 +2127,7 @@ body {
   white-space: nowrap;
 }
 .marquee-inner.scroll {
+  will-change: transform;
   animation: mq var(--mqdur, 12s) ease-in-out infinite;
 }
 @keyframes mq {
@@ -2143,8 +2144,9 @@ body {
     transform: translateX(0);
   }
 }
-/* hover variant: idle = soft right-edge fade, scrolls only when the card is hovered */
+/* hover variant: idle = ellipsis/soft right-edge fade, scrolls only when the card is hovered */
 .mq-hover .marquee-inner.scroll {
+  will-change: auto;
   animation: none;
 }
 .mq-hover.mq-over {
@@ -2152,6 +2154,7 @@ body {
   mask-image: linear-gradient(90deg, #000 84%, transparent);
 }
 .card:hover .mq-hover .marquee-inner.scroll {
+  will-change: transform;
   animation: mq var(--mqdur, 12s) ease-in-out infinite;
 }
 .card:hover .mq-hover.mq-over {
