@@ -1,10 +1,137 @@
+import type { MouseEvent, ReactNode } from "react";
 import { formatTime, trackLabel } from "../lib/format";
 import { LocalCover } from "./LocalCover";
 import { Marquee } from "./Marquee";
 import { useContextMenu } from "./ContextMenu";
-import { useLibrary, type LibraryCard } from "../hooks/useLibrary";
+import {
+  useLibrary,
+  type LibraryArtist,
+  type LibraryCard,
+  type LibraryFolder,
+} from "../hooks/useLibrary";
+import { useVirtualGrid, useVirtualList } from "../hooks/useVirtualWindow";
 import { OfflineView } from "../offline/OfflinePanel";
 import { SmartPlaylistsView } from "../smartPlaylists/SmartPlaylistsView";
+import type { Track } from "../types";
+
+const TRACK_ROW_HEIGHT = 36;
+
+function VirtualAlbumGrid({
+  items,
+  onOpenAlbum,
+  onContextMenu,
+}: {
+  items: LibraryCard[];
+  onOpenAlbum: (id: string) => void;
+  onContextMenu: (c: LibraryCard) => (e: MouseEvent) => void;
+}) {
+  const { containerRef, cols, startIndex, endIndex, offsetTop, totalHeight } = useVirtualGrid({
+    count: items.length,
+  });
+  const slice = items.slice(startIndex, endIndex);
+  return (
+    <div ref={containerRef} className="grid grid-virtual">
+      <div style={{ height: totalHeight, position: "relative" }}>
+        <div
+          className="grid-slice"
+          style={{
+            transform: `translateY(${offsetTop}px)`,
+            gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
+          }}
+        >
+          {slice.map((c) => (
+            <div
+              key={c.id}
+              className="card"
+              onClick={() => onOpenAlbum(c.id)}
+              onContextMenu={onContextMenu(c)}
+            >
+              <div className="cover">
+                {c.cover ? (
+                  <img src={c.cover} alt="" loading="lazy" decoding="async" />
+                ) : c.localPath ? (
+                  <LocalCover path={c.localPath} />
+                ) : null}
+              </div>
+              <Marquee className="ct" text={c.name} hover />
+              <div className="ca">{c.artist}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function VirtualTrackList({
+  tracks,
+  curId,
+  numbered,
+  onPlay,
+  onContextMenu,
+}: {
+  tracks: Track[];
+  curId: string | undefined;
+  numbered?: boolean;
+  onPlay: (tracks: Track[], i: number) => void;
+  onContextMenu: (tracks: Track[], i: number) => (e: MouseEvent) => void;
+}) {
+  const { containerRef, startIndex, endIndex, offsetTop, totalHeight } = useVirtualList({
+    count: tracks.length,
+    rowHeight: TRACK_ROW_HEIGHT,
+  });
+  const slice = tracks.slice(startIndex, endIndex);
+  return (
+    <div ref={containerRef} className="tracklist">
+      <div style={{ height: totalHeight, position: "relative" }}>
+        <div style={{ transform: `translateY(${offsetTop}px)` }}>
+          {slice.map((t, offset) => {
+            const i = startIndex + offset;
+            return (
+              <div
+                key={t.id}
+                className={`trow${t.id === curId ? " playing" : ""}`}
+                onClick={() => onPlay(tracks, i)}
+                onContextMenu={onContextMenu(tracks, i)}
+              >
+                {numbered && <span className="n">{String(i + 1).padStart(2, "0")}</span>}
+                <span className="tt">{trackLabel(t)}</span>
+                <span className="du">{formatTime(t.duration)}</span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function VirtualSimpleList<T>({
+  items,
+  getKey,
+  renderRow,
+}: {
+  items: T[];
+  getKey: (item: T) => string;
+  renderRow: (item: T) => ReactNode;
+}) {
+  const { containerRef, startIndex, endIndex, offsetTop, totalHeight } = useVirtualList({
+    count: items.length,
+    rowHeight: TRACK_ROW_HEIGHT,
+  });
+  const slice = items.slice(startIndex, endIndex);
+  return (
+    <div ref={containerRef} className="tracklist">
+      <div style={{ height: totalHeight, position: "relative" }}>
+        <div style={{ transform: `translateY(${offsetTop}px)` }}>
+          {slice.map((item) => (
+            <div key={getKey(item)}>{renderRow(item)}</div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 /**
  * Porcelain library surface: pure presentation over the shared `useLibrary()` brain.
@@ -109,7 +236,7 @@ export function LibraryView() {
         <div className="detail-head">
           <div className="art">
             {detail.cover ? (
-              <img src={detail.cover} alt="" />
+              <img src={detail.cover} alt="" decoding="async" />
             ) : detail.coverPath ? (
               <LocalCover path={detail.coverPath} />
             ) : null}
@@ -162,20 +289,13 @@ export function LibraryView() {
             </div>
           </div>
         </div>
-        <div className="tracklist">
-          {detail.tracks.map((t, i) => (
-            <div
-              key={t.id}
-              className={`trow${t.id === curId ? " playing" : ""}`}
-              onClick={() => lib.playFrom(detail.tracks, i)}
-              onContextMenu={trackMenu(detail.tracks, i)}
-            >
-              <span className="n">{String(i + 1).padStart(2, "0")}</span>
-              <span className="tt">{trackLabel(t)}</span>
-              <span className="du">{formatTime(t.duration)}</span>
-            </div>
-          ))}
-        </div>
+        <VirtualTrackList
+          tracks={detail.tracks}
+          curId={curId}
+          numbered
+          onPlay={lib.playFrom}
+          onContextMenu={trackMenu}
+        />
         {menu}
       </div>
     );
@@ -202,27 +322,14 @@ export function LibraryView() {
     list.length === 0 ? (
       <div className="empty">{query ? "No matches." : "No albums found."}</div>
     ) : (
-      <div className="grid">
+      <>
+        <VirtualAlbumGrid
+          items={lib.sortCards(list)}
+          onOpenAlbum={(id) => void lib.openAlbum(id)}
+          onContextMenu={albumMenu}
+        />
         {menu}
-        {lib.sortCards(list).map((c) => (
-          <div
-            key={c.id}
-            className="card"
-            onClick={() => void lib.openAlbum(c.id)}
-            onContextMenu={albumMenu(c)}
-          >
-            <div className="cover">
-              {c.cover ? (
-                <img src={c.cover} alt="" />
-              ) : c.localPath ? (
-                <LocalCover path={c.localPath} />
-              ) : null}
-            </div>
-            <Marquee className="ct" text={c.name} hover />
-            <div className="ca">{c.artist}</div>
-          </div>
-        ))}
-      </div>
+      </>
     );
 
   // ---- ARTISTS ----
@@ -257,16 +364,18 @@ export function LibraryView() {
         {list.length === 0 ? (
           <div className="empty">{query ? "No matches." : "No artists found."}</div>
         ) : (
-          <div className="tracklist">
-            {list.map((a) => (
-              <div key={a.name} className="trow" onClick={() => lib.openArtist(a.name)}>
+          <VirtualSimpleList
+            items={list}
+            getKey={(a: LibraryArtist) => a.name}
+            renderRow={(a) => (
+              <div className="trow" onClick={() => lib.openArtist(a.name)}>
                 <span className="tt">{a.name}</span>
                 <span className="du">
                   {a.n} {a.n === 1 ? "album" : "albums"}
                 </span>
               </div>
-            ))}
-          </div>
+            )}
+          />
         )}
       </div>
     );
@@ -302,20 +411,15 @@ export function LibraryView() {
         ) : tracks.length === 0 ? (
           <div className="empty">{query ? "No matches." : "No tracks."}</div>
         ) : (
-          <div className="tracklist">
-            {tracks.map((t, i) => (
-              <div
-                key={t.id}
-                className={`trow${t.id === curId ? " playing" : ""}`}
-                onClick={() => lib.playFrom(tracks, i)}
-                onContextMenu={trackMenu(tracks, i)}
-              >
-                <span className="tt">{trackLabel(t)}</span>
-                <span className="du">{formatTime(t.duration)}</span>
-              </div>
-            ))}
+          <>
+            <VirtualTrackList
+              tracks={tracks}
+              curId={curId}
+              onPlay={lib.playFrom}
+              onContextMenu={trackMenu}
+            />
             {menu}
-          </div>
+          </>
         )}
       </div>
     );
@@ -335,14 +439,16 @@ export function LibraryView() {
         {list.length === 0 ? (
           <div className="empty">{query ? "No matches." : "No folders."}</div>
         ) : (
-          <div className="tracklist">
-            {list.map((f) => (
-              <div key={f.path} className="trow" onClick={() => lib.openFolder(f)}>
+          <VirtualSimpleList
+            items={list}
+            getKey={(f: LibraryFolder) => f.path}
+            renderRow={(f) => (
+              <div className="trow" onClick={() => lib.openFolder(f)}>
                 <span className="tt">{f.name}</span>
                 <span className="du">{f.tracks.length} tracks</span>
               </div>
-            ))}
-          </div>
+            )}
+          />
         )}
       </div>
     );
@@ -358,16 +464,18 @@ export function LibraryView() {
         {list.length === 0 ? (
           <div className="empty">{query ? "No matches." : "No playlists on your server."}</div>
         ) : (
-          <div className="tracklist">
-            {list.map((p) => (
-              <div key={p.id} className="trow" onClick={() => void lib.openPlaylist(p.id)}>
+          <VirtualSimpleList
+            items={list}
+            getKey={(p) => p.id}
+            renderRow={(p) => (
+              <div className="trow" onClick={() => void lib.openPlaylist(p.id)}>
                 <span className="tt">{p.name}</span>
                 <span className="du">
                   {p.songCount ?? ""} {p.songCount ? "tracks" : ""}
                 </span>
               </div>
-            ))}
-          </div>
+            )}
+          />
         )}
       </div>
     );
