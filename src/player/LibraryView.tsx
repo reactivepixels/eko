@@ -350,6 +350,22 @@ export function LibraryView() {
 
   // ---- PLAYLISTS ----
   if (section === "playlists") {
+    if (lib.playlistStatus === "error")
+      return (
+        <div className="empty">
+          <div>
+            Couldn't load playlists.{" "}
+            <button
+              className="pillbtn"
+              onKeyDown={(e) => e.stopPropagation()}
+              onClick={() => void lib.refreshPlaylists()}
+            >
+              Retry
+            </button>
+          </div>
+        </div>
+      );
+    if (lib.playlistStatus === "loading") return <div className="empty">Loading playlists…</div>;
     if (!capabilities.playlists)
       return <div className="empty">Playlists for local files are coming soon.</div>;
     const list = query ? playlists.filter((p) => p.name.toLowerCase().includes(query)) : playlists;

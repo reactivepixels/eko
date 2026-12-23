@@ -25,6 +25,7 @@ import {
   setServerPassword,
   removeServer,
   renameServer,
+  setPlaylistRefreshMinutes,
   setActiveServerId,
   getServerPassword,
   migrateLegacyServer,
@@ -175,6 +176,9 @@ export const MAX_SONGS = 100_000;
  */
 function freshLibrary() {
   return {
+    playlists: [] as SubPlaylist[],
+    playlistStatus: "idle" as const,
+    lastPlaylistCheck: null as number | null,
     songs: [] as Track[],
     songsLoading: false,
     songsLoaded: false,
@@ -220,6 +224,9 @@ interface SubsonicState {
   config: ServerIdentity | null;
   albums: SubAlbum[];
   playlists: SubPlaylist[];
+  playlistStatus: "idle" | "loading" | "error";
+  lastPlaylistCheck: number | null;
+  refreshPlaylists: () => Promise<void>;
   /** True while additional album pages are still streaming in behind the first page. */
   albumsLoading: boolean;
 
@@ -267,6 +274,7 @@ interface SubsonicState {
   addAndConnect: (name: string | undefined, cfg: SubsonicConfig) => Promise<boolean>;
   removeServer: (id: string) => Promise<void>;
   renameServer: (id: string, name: string) => void;
+  setPlaylistRefreshMinutes: (id: string, minutes: number) => void;
   switchServer: (id: string) => Promise<void>;
   refreshServerList: () => void;
   setManageOpen: (open: boolean) => void;
@@ -403,13 +411,8 @@ export const useSubsonic = create<SubsonicState>((set, get) => ({
   error: null,
   config: null,
   albums: [],
-  songs: [],
-  songsLoading: false,
-  songsLoaded: false,
-  playlists: [],
   albumsLoading: false,
-  searchResults: null,
-  searching: false,
+  ...freshLibrary(),
   serverList: getServerList(),
   // True until `autoConnect` has run its course: it is called once at launch, and the first
   // render happens before it starts.
@@ -447,11 +450,7 @@ export const useSubsonic = create<SubsonicState>((set, get) => ({
         albumsLoading: albums.length > 0,
       });
       void loadRemainingAlbums(gen, albums, set);
-      getPlaylists()
-        .then((playlists) => set({ playlists }))
-        .catch(() => {
-          /* ignore */
-        });
+      void get().refreshPlaylists();
       return true;
     } catch (e) {
       // Superseded while we were failing: a newer connect owns the Rust config and the
@@ -472,6 +471,25 @@ export const useSubsonic = create<SubsonicState>((set, get) => ({
         error: friendlyConnectError(e, cfg.baseUrl),
       });
       return false;
+    }
+  },
+
+  refreshPlaylists: async () => {
+    const { connected, status, playlistStatus, lastPlaylistCheck } = get();
+    if (!connected || status !== "idle" || playlistStatus === "loading") return;
+
+    // Focus, visibility and opening Playlists can fire together, even on a fast LAN.
+    const now = performance.now();
+    if (lastPlaylistCheck !== null && now - lastPlaylistCheck < 2_000) return;
+
+    const gen = loadGen;
+    set({ playlistStatus: "loading", lastPlaylistCheck: now });
+    try {
+      const playlists = await getPlaylists();
+      if (gen === loadGen) set({ playlists, playlistStatus: "idle" });
+    } catch {
+      // Keep the last good list and allow an immediate retry.
+      if (gen === loadGen) set({ playlistStatus: "error", lastPlaylistCheck: null });
     }
   },
 
@@ -586,11 +604,7 @@ export const useSubsonic = create<SubsonicState>((set, get) => ({
         albumsLoading: albums.length > 0,
       });
       void loadRemainingAlbums(gen, albums, set);
-      getPlaylists()
-        .then((playlists) => set({ playlists }))
-        .catch(() => {
-          /* ignore */
-        });
+      void get().refreshPlaylists();
       return true;
     } catch (e) {
       // Same guard, same reason, as `connect`'s catch — this function is its twin and
@@ -627,6 +641,11 @@ export const useSubsonic = create<SubsonicState>((set, get) => ({
   renameServer: (id, name) => {
     renameServer(id, name);
     set({ serverList: getServerList() });
+  },
+
+  setPlaylistRefreshMinutes: (id, minutes) => {
+    setPlaylistRefreshMinutes(id, minutes);
+    get().refreshServerList();
   },
 
   switchServer: async (id) => {

@@ -1,11 +1,13 @@
 import { useState, type CSSProperties } from "react";
 import { useSubsonic } from "../subsonic/useSubsonic";
+import { PLAYLIST_REFRESH_MINUTES, playlistRefreshMinutes } from "../subsonic/serverList";
 import { ConnectPanel } from "./ConnectPanel";
 import { EkoWordmark } from "../player/EkoWordmark";
 
 /** Manage-servers overlay: list all servers, switch active, rename, remove, add new. */
 export function ManageServersPanel() {
   const serverList = useSubsonic((s) => s.serverList);
+  const setRefreshMinutes = useSubsonic((s) => s.setPlaylistRefreshMinutes);
   const manageOpen = useSubsonic((s) => s.manageOpen);
   const setManageOpen = useSubsonic((s) => s.setManageOpen);
   const switchServer = useSubsonic((s) => s.switchServer);
@@ -107,6 +109,22 @@ export function ManageServersPanel() {
                   <div style={srvMeta}>
                     {srv.username} · {srv.baseUrl}
                   </div>
+                  <label style={refreshLabel}>
+                    Playlist refresh
+                    <select
+                      style={refreshSelect}
+                      aria-label={`Playlist refresh for ${srv.name}`}
+                      value={playlistRefreshMinutes(srv)}
+                      onKeyDown={(e) => e.stopPropagation()}
+                      onChange={(e) => setRefreshMinutes(srv.id, Number(e.target.value))}
+                    >
+                      {PLAYLIST_REFRESH_MINUTES.map((minutes) => (
+                        <option key={minutes} value={minutes}>
+                          {minutes === 0 ? "Off" : minutes === 60 ? "1 hour" : `${minutes} min`}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                 </div>
 
                 {/* Actions */}
@@ -271,6 +289,26 @@ const srvMeta: CSSProperties = {
   textOverflow: "ellipsis",
   whiteSpace: "nowrap",
   fontFamily: "ui-monospace,monospace",
+};
+
+const refreshLabel: CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  flexWrap: "wrap",
+  gap: 6,
+  marginTop: 4,
+  color: "#57564f",
+  fontSize: 11,
+};
+
+const refreshSelect: CSSProperties = {
+  font: "inherit",
+  color: "#23231f",
+  background: "#fbfaf4",
+  border: "1px solid #c0beb5",
+  borderRadius: 4,
+  padding: "2px 4px",
+  cursor: "pointer",
 };
 
 const renameInput: CSSProperties = {

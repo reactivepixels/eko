@@ -10,6 +10,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { getServerList, playlistRefreshMinutes } from "./serverList";
 
 const { setConfig, ping, getAlbums, getPlaylists, invoke } = vi.hoisted(() => ({
   setConfig: vi.fn(),
@@ -198,5 +199,85 @@ describe("addAndConnect duplicates", () => {
       .addAndConnect(undefined, { baseUrl: SERVER.baseUrl, username: "guest", password: "pw" });
 
     expect(storedServers()).toHaveLength(2);
+  });
+});
+
+describe("server playlists", () => {
+  const state = useSubsonic.getState;
+  const guest = { baseUrl: SERVER.baseUrl, username: "guest", password: "pw" };
+  const list = [{ id: "p1", name: "Mix", songCount: 2 }];
+
+  beforeEach(saveServer);
+
+  it("defaults older and invalid entries to five minutes and saves Off per account", () => {
+    const other = { ...SERVER, id: "s2", username: "guest", playlistRefreshMinutes: -1 };
+    localStorage.setItem("eko.servers", JSON.stringify([SERVER, other]));
+    state().refreshServerList();
+    expect(state().serverList.servers.map(playlistRefreshMinutes)).toEqual([5, 5]);
+    state().setPlaylistRefreshMinutes("s1", 0);
+    state().setPlaylistRefreshMinutes("s2", 15);
+    expect(state().serverList.servers.map(playlistRefreshMinutes)).toEqual([0, 15]);
+    expect(getServerList().servers.map(playlistRefreshMinutes)).toEqual([0, 15]);
+  });
+
+  it("picks up remote edits and deletions without paging albums or reconnecting", async () => {
+    getPlaylists.mockResolvedValueOnce(list);
+    await state().autoConnect();
+    const refresh = state().refreshPlaylists;
+    expect(state().playlists).toEqual(list);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    getPlaylists.mockResolvedValueOnce([{ ...list[0], name: "Renamed" }]);
+    await refresh();
+    expect(state().playlists[0].name).toBe("Renamed");
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    await refresh();
+    expect(state().playlists).toEqual([]);
+    expect(getAlbums).toHaveBeenCalledTimes(1);
+    expect(ping).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the last good list on failure and retries on the next visit", async () => {
+    getPlaylists.mockResolvedValueOnce(list).mockRejectedValueOnce(new Error("offline"));
+    await state().autoConnect();
+    await vi.advanceTimersByTimeAsync(60_000);
+    await state().refreshPlaylists();
+    expect(state().playlists).toEqual(list);
+    expect(state().playlistStatus).toBe("error");
+
+    // A deliberate retry after a failure must work even within the focus debounce.
+    await state().refreshPlaylists();
+    expect(state().playlistStatus).toBe("idle");
+    expect(state().playlists).toEqual([]);
+  });
+
+  it("clears the previous account before showing a refresh error", async () => {
+    getPlaylists.mockResolvedValueOnce(list).mockRejectedValueOnce(new Error("offline"));
+    await state().autoConnect();
+    await state().refreshPlaylists();
+    expect(getPlaylists).toHaveBeenCalledTimes(1);
+
+    await state().addAndConnect("Guest", guest);
+    expect(state().playlistStatus).toBe("error");
+    expect(state().playlists).toEqual([]);
+  });
+
+  it("coalesces overlapping requests and ignores the old server after a switch", async () => {
+    let finish!: (value: typeof list) => void;
+    getPlaylists.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    await state().autoConnect();
+    await vi.advanceTimersByTimeAsync(60_000);
+    await state().refreshPlaylists();
+    expect(getPlaylists).toHaveBeenCalledTimes(1);
+
+    await state().addAndConnect("Guest", guest);
+    finish(list);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(getPlaylists).toHaveBeenCalledTimes(2);
+    expect(state().playlists).toEqual([]);
+    await state().disconnect();
+    await state().refreshPlaylists();
+    expect(getPlaylists).toHaveBeenCalledTimes(2);
   });
 });
