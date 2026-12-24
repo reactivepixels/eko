@@ -20,20 +20,11 @@ export interface ServerEntry {
   name: string;
   baseUrl: string;
   username: string;
-  /** Zero disables automatic refresh. Older entries have no preference. */
-  playlistRefreshMinutes?: number;
 }
 
 export interface ServerList {
   servers: ServerEntry[];
   activeId: string | null;
-}
-
-export const PLAYLIST_REFRESH_MINUTES = [0, 1, 5, 15, 30, 60];
-
-export function playlistRefreshMinutes(server?: ServerEntry): number {
-  const value = server?.playlistRefreshMinutes;
-  return value !== undefined && PLAYLIST_REFRESH_MINUTES.includes(value) ? value : 5;
 }
 
 // ── Storage keys ──────────────────────────────────────────────────────────────
@@ -263,13 +254,6 @@ export async function removeServer(id: string): Promise<void> {
 export function renameServer(id: string, name: string): void {
   const servers = loadServers().map((s) => (s.id === id ? { ...s, name: name.trim() } : s));
   saveServers(servers);
-}
-
-export function setPlaylistRefreshMinutes(id: string, minutes: number): void {
-  if (!PLAYLIST_REFRESH_MINUTES.includes(minutes)) return;
-  saveServers(
-    loadServers().map((s) => (s.id === id ? { ...s, playlistRefreshMinutes: minutes } : s)),
-  );
 }
 
 /** Set the active server id. */

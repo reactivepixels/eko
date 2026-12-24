@@ -10,7 +10,6 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { getServerList, playlistRefreshMinutes } from "./serverList";
 
 const { setConfig, ping, getAlbums, getPlaylists, invoke } = vi.hoisted(() => ({
   setConfig: vi.fn(),
@@ -209,15 +208,17 @@ describe("server playlists", () => {
 
   beforeEach(saveServer);
 
-  it("defaults older and invalid entries to five minutes and saves Off per account", () => {
-    const other = { ...SERVER, id: "s2", username: "guest", playlistRefreshMinutes: -1 };
-    localStorage.setItem("eko.servers", JSON.stringify([SERVER, other]));
-    state().refreshServerList();
-    expect(state().serverList.servers.map(playlistRefreshMinutes)).toEqual([5, 5]);
-    state().setPlaylistRefreshMinutes("s1", 0);
-    state().setPlaylistRefreshMinutes("s2", 15);
-    expect(state().serverList.servers.map(playlistRefreshMinutes)).toEqual([0, 15]);
-    expect(getServerList().servers.map(playlistRefreshMinutes)).toEqual([0, 15]);
+  it("only shows loading on the first check, even when the server has no playlists", async () => {
+    const statuses: string[] = [];
+    getPlaylists.mockImplementation(async () => {
+      statuses.push(state().playlistStatus);
+      return [];
+    });
+
+    await state().autoConnect();
+    await vi.advanceTimersByTimeAsync(60_000);
+    await state().refreshPlaylists();
+    expect(statuses).toEqual(["loading", "refreshing"]);
   });
 
   it("picks up remote edits and deletions without paging albums or reconnecting", async () => {

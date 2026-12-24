@@ -114,7 +114,6 @@ export function useLibrary() {
   useEffect(() => {
     if (source !== "server" || !connected) return;
     if (section === "tracks") void useSubsonic.getState().loadSongs();
-    // An explicit visit still fetches the list when automatic refresh is off.
     if (section === "playlists") void refreshPlaylists();
   }, [source, connected, section, refreshPlaylists]);
 

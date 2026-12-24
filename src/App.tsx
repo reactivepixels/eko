@@ -7,7 +7,6 @@ import { ConnectPanel } from "./windows/ConnectPanel";
 import { ManageServersPanel } from "./windows/ManageServersPanel";
 import { useSubsonic } from "./subsonic/useSubsonic";
 import { watchPlaylistRefresh } from "./subsonic/playlistRefresh";
-import { playlistRefreshMinutes } from "./subsonic/serverList";
 import { useLocal } from "./local/useLocal";
 import { useUiStore } from "./store/useUiStore";
 import { usePlayerStore, pauseMainPoll, resumeMainPoll } from "./store/usePlayerStore";
@@ -22,14 +21,11 @@ function App() {
   const connected = useSubsonic((s) => s.connected);
   const autoConnecting = useSubsonic((s) => s.autoConnecting);
   const compact = useUiStore((s) => s.compact);
-  const refreshMinutes = useSubsonic(({ serverList }) =>
-    playlistRefreshMinutes(serverList.servers.find((s) => s.id === serverList.activeId)),
-  );
 
   useEffect(() => {
     if (!connected || source !== "server" || compact) return;
-    return watchPlaylistRefresh(refreshMinutes, useSubsonic.getState().refreshPlaylists);
-  }, [connected, source, compact, refreshMinutes]);
+    return watchPlaylistRefresh(useSubsonic.getState().refreshPlaylists);
+  }, [connected, source, compact]);
 
   useEffect(() => {
     usePlayerStore.getState().init();

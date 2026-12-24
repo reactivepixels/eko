@@ -25,7 +25,6 @@ import {
   setServerPassword,
   removeServer,
   renameServer,
-  setPlaylistRefreshMinutes,
   setActiveServerId,
   getServerPassword,
   migrateLegacyServer,
@@ -224,7 +223,7 @@ interface SubsonicState {
   config: ServerIdentity | null;
   albums: SubAlbum[];
   playlists: SubPlaylist[];
-  playlistStatus: "idle" | "loading" | "error";
+  playlistStatus: "idle" | "loading" | "refreshing" | "error";
   lastPlaylistCheck: number | null;
   refreshPlaylists: () => Promise<void>;
   /** True while additional album pages are still streaming in behind the first page. */
@@ -274,7 +273,6 @@ interface SubsonicState {
   addAndConnect: (name: string | undefined, cfg: SubsonicConfig) => Promise<boolean>;
   removeServer: (id: string) => Promise<void>;
   renameServer: (id: string, name: string) => void;
-  setPlaylistRefreshMinutes: (id: string, minutes: number) => void;
   switchServer: (id: string) => Promise<void>;
   refreshServerList: () => void;
   setManageOpen: (open: boolean) => void;
@@ -476,20 +474,25 @@ export const useSubsonic = create<SubsonicState>((set, get) => ({
 
   refreshPlaylists: async () => {
     const { connected, status, playlistStatus, lastPlaylistCheck } = get();
-    if (!connected || status !== "idle" || playlistStatus === "loading") return;
+    if (!connected || status !== "idle") return;
+    if (playlistStatus === "loading" || playlistStatus === "refreshing") return;
 
     // Focus, visibility and opening Playlists can fire together, even on a fast LAN.
     const now = performance.now();
-    if (lastPlaylistCheck !== null && now - lastPlaylistCheck < 2_000) return;
+    if (playlistStatus !== "error" && lastPlaylistCheck !== null && now - lastPlaylistCheck < 2_000)
+      return;
 
     const gen = loadGen;
-    set({ playlistStatus: "loading", lastPlaylistCheck: now });
+    set({
+      playlistStatus: lastPlaylistCheck === null ? "loading" : "refreshing",
+      lastPlaylistCheck: now,
+    });
     try {
       const playlists = await getPlaylists();
       if (gen === loadGen) set({ playlists, playlistStatus: "idle" });
     } catch {
       // Keep the last good list and allow an immediate retry.
-      if (gen === loadGen) set({ playlistStatus: "error", lastPlaylistCheck: null });
+      if (gen === loadGen) set({ playlistStatus: "error" });
     }
   },
 
@@ -641,11 +644,6 @@ export const useSubsonic = create<SubsonicState>((set, get) => ({
   renameServer: (id, name) => {
     renameServer(id, name);
     set({ serverList: getServerList() });
-  },
-
-  setPlaylistRefreshMinutes: (id, minutes) => {
-    setPlaylistRefreshMinutes(id, minutes);
-    get().refreshServerList();
   },
 
   switchServer: async (id) => {

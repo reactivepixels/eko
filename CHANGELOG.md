@@ -9,9 +9,8 @@ The project is pre-1.0: the API and feature set are still settling.
 ## [Unreleased]
 
 ### Added
-- **Server playlists update without reconnecting.** Open Playlists to see changes straight away.
-  EKO also checks every five minutes by default. Change the interval or turn off automatic
-  refresh for each server under Manage Servers.
+- **Server playlists update without reconnecting.** EKO checks when you open Playlists,
+  when you return to the window and every five minutes while the server view is visible.
 
 ## [0.5.5] - 2026-12-02
 
