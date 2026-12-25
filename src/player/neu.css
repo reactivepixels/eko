@@ -2115,10 +2115,11 @@ body {
   white-space: nowrap;
   max-width: 100%;
 }
+/* No will-change here: it gives every title in the album grid a graphics layer of its own,
+   moving or not, which costs hundreds of megabytes. A running animation gets one anyway. */
 .marquee-inner {
   display: inline-block;
   white-space: nowrap;
-  will-change: transform;
 }
 .marquee-inner.scroll {
   animation: mq var(--mqdur, 12s) ease-in-out infinite;
