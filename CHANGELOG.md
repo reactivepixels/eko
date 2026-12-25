@@ -12,6 +12,13 @@ The project is pre-1.0: the API and feature set are still settling.
 - **Server playlists update without reconnecting.** EKO checks when you open Playlists,
   when you return to the window and every five minutes while the server view is visible.
 
+### Fixed
+- **EKO no longer uses more and more memory as it plays.** Songs that followed each other at the
+  same sample rate all stayed in memory until you skipped or stopped. Each one is now freed when
+  it ends, and stopping frees the rest.
+- **The library uses far less memory.** Every album title had its own graphics layer, even when it
+  wasn't moving, which added up quickly with a large library.
+
 ## [0.5.5] - 2026-12-02
 
 ### Changed

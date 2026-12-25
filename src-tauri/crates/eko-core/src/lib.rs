@@ -8,6 +8,7 @@ pub mod eq_presets;
 pub mod metadata;
 pub mod offline;
 pub mod param_eq;
+mod pcm;
 pub mod player;
 pub mod queue;
 pub mod signal_path;
