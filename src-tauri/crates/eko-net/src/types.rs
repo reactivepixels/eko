@@ -384,6 +384,18 @@ pub struct PlaylistDetail {
     pub songs: Vec<SubSong>,
 }
 
+/// OpenSubsonic `getScanStatus` result — lightweight change-detection stamp for local
+/// catalog caching (`lastScan` + `count` let us skip a full re-walk when nothing changed).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanStatus {
+    pub scanning: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub count: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_scan: Option<String>,
+}
+
 /// MIME type to hand the decoder for a song. Mirrors `client.ts:327-339`.
 ///
 /// The server's own `contentType` always wins — unless it is the empty string, which is

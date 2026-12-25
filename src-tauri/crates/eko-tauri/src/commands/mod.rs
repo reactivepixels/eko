@@ -12,6 +12,7 @@
 //! Renaming either silently breaks the app at runtime — the Rust test suite cannot
 //! catch it.
 
+pub mod catalog;
 pub mod engine;
 pub mod metadata;
 pub mod offline;

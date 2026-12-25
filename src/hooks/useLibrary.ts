@@ -73,19 +73,15 @@ export function useLibrary() {
   const albumsLoading = useSubsonic((s) => s.albumsLoading);
   const searchResults = useSubsonic((s) => s.searchResults);
   const searching = useSubsonic((s) => s.searching);
+  const catalogReady = useSubsonic((s) => s.catalogReady);
   const serverSongs = useSubsonic((s) => s.songs);
   const songsLoading = useSubsonic((s) => s.songsLoading);
   const songsLoaded = useSubsonic((s) => s.songsLoaded);
 
   /**
-   * Debounced server-side search. Local libraries filter in memory (instant, no request), but a
-   * server library can be far larger than what's loaded, and only `search3` can match song
-   * titles at all.
-   *
-   * 350ms debounce so we don't fire a request per keystroke: Navidrome's search is genuinely
-   * slow on large libraries, and un-debounced typing would queue a dozen expensive queries and
-   * hammer the server. The store discards superseded responses, so late arrivals can't clobber
-   * newer results.
+   * Debounced search. When the local Rust SQLite/FTS5 catalog is ready, queries run locally
+   * in < 2 ms so a tiny 40 ms debounce feels instantaneous; before the catalog is populated
+   * we fall back to Navidrome's `search3` with a 350 ms debounce so we don't hammer the server.
    */
   useEffect(() => {
     if (source !== "server" || !connected) return;
@@ -94,9 +90,27 @@ export function useLibrary() {
       clearSearch();
       return;
     }
-    const t = setTimeout(() => void runSearch(query), 350);
+    const delayMs = catalogReady ? 40 : 350;
+    const t = setTimeout(() => void runSearch(query), delayMs);
     return () => clearTimeout(t);
-  }, [query, source, connected]);
+  }, [query, source, connected, catalogReady]);
+
+  /**
+   * Revalidate the local catalog on window focus (throttled to 60s) via OpenSubsonic's
+   * lightweight `getScanStatus` so new/deleted albums on the server appear automatically.
+   */
+  useEffect(() => {
+    if (source !== "server" || !connected || !catalogReady || typeof window === "undefined") return;
+    let lastCheck = Date.now();
+    const onFocus = () => {
+      const now = Date.now();
+      if (now - lastCheck < 60_000) return;
+      lastCheck = now;
+      void useSubsonic.getState().revalidateCatalog();
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [source, connected, catalogReady]);
 
   /**
    * Build the server's track index the first time Tracks is opened — not on connect.
