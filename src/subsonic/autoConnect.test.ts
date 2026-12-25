@@ -200,3 +200,85 @@ describe("addAndConnect duplicates", () => {
     expect(storedServers()).toHaveLength(2);
   });
 });
+
+describe("server playlists", () => {
+  const state = useSubsonic.getState;
+  const guest = { baseUrl: SERVER.baseUrl, username: "guest", password: "pw" };
+  const list = [{ id: "p1", name: "Mix", songCount: 2 }];
+
+  beforeEach(saveServer);
+
+  it("only shows loading on the first check, even when the server has no playlists", async () => {
+    const statuses: string[] = [];
+    getPlaylists.mockImplementation(async () => {
+      statuses.push(state().playlistStatus);
+      return [];
+    });
+
+    await state().autoConnect();
+    await vi.advanceTimersByTimeAsync(60_000);
+    await state().refreshPlaylists();
+    expect(statuses).toEqual(["loading", "refreshing"]);
+  });
+
+  it("picks up remote edits and deletions without paging albums or reconnecting", async () => {
+    getPlaylists.mockResolvedValueOnce(list);
+    await state().autoConnect();
+    const refresh = state().refreshPlaylists;
+    expect(state().playlists).toEqual(list);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    getPlaylists.mockResolvedValueOnce([{ ...list[0], name: "Renamed" }]);
+    await refresh();
+    expect(state().playlists[0].name).toBe("Renamed");
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    await refresh();
+    expect(state().playlists).toEqual([]);
+    expect(getAlbums).toHaveBeenCalledTimes(1);
+    expect(ping).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the last good list on failure and retries on the next visit", async () => {
+    getPlaylists.mockResolvedValueOnce(list).mockRejectedValueOnce(new Error("offline"));
+    await state().autoConnect();
+    await vi.advanceTimersByTimeAsync(60_000);
+    await state().refreshPlaylists();
+    expect(state().playlists).toEqual(list);
+    expect(state().playlistStatus).toBe("error");
+
+    // A deliberate retry after a failure must work even within the focus debounce.
+    await state().refreshPlaylists();
+    expect(state().playlistStatus).toBe("idle");
+    expect(state().playlists).toEqual([]);
+  });
+
+  it("clears the previous account before showing a refresh error", async () => {
+    getPlaylists.mockResolvedValueOnce(list).mockRejectedValueOnce(new Error("offline"));
+    await state().autoConnect();
+    await state().refreshPlaylists();
+    expect(getPlaylists).toHaveBeenCalledTimes(1);
+
+    await state().addAndConnect("Guest", guest);
+    expect(state().playlistStatus).toBe("error");
+    expect(state().playlists).toEqual([]);
+  });
+
+  it("coalesces overlapping requests and ignores the old server after a switch", async () => {
+    let finish!: (value: typeof list) => void;
+    getPlaylists.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    await state().autoConnect();
+    await vi.advanceTimersByTimeAsync(60_000);
+    await state().refreshPlaylists();
+    expect(getPlaylists).toHaveBeenCalledTimes(1);
+
+    await state().addAndConnect("Guest", guest);
+    finish(list);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(getPlaylists).toHaveBeenCalledTimes(2);
+    expect(state().playlists).toEqual([]);
+    await state().disconnect();
+    await state().refreshPlaylists();
+    expect(getPlaylists).toHaveBeenCalledTimes(2);
+  });
+});

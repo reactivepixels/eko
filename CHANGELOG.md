@@ -8,6 +8,10 @@ The project is pre-1.0: the API and feature set are still settling.
 
 ## [Unreleased]
 
+### Added
+- **Server playlists update without reconnecting.** EKO checks when you open Playlists,
+  when you return to the window and every five minutes while the server view is visible.
+
 ## [0.5.5] - 2026-12-02
 
 ### Changed

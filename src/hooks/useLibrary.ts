@@ -69,6 +69,11 @@ export function useLibrary() {
 
   const subAlbums = useSubsonic((s) => s.albums);
   const playlists = useSubsonic((s) => s.playlists);
+  // Background checks should leave a populated list on screen, even during an outage.
+  const playlistStatus = useSubsonic((s) =>
+    source === "server" && s.playlists.length === 0 ? s.playlistStatus : "idle",
+  );
+  const refreshPlaylists = useSubsonic((s) => s.refreshPlaylists);
   const connected = useSubsonic((s) => s.connected);
   const albumsLoading = useSubsonic((s) => s.albumsLoading);
   const searchResults = useSubsonic((s) => s.searchResults);
@@ -107,9 +112,10 @@ export function useLibrary() {
    * re-render) costs nothing.
    */
   useEffect(() => {
-    if (source !== "server" || !connected || section !== "tracks") return;
-    void useSubsonic.getState().loadSongs();
-  }, [source, connected, section]);
+    if (source !== "server" || !connected) return;
+    if (section === "tracks") void useSubsonic.getState().loadSongs();
+    if (section === "playlists") void refreshPlaylists();
+  }, [source, connected, section, refreshPlaylists]);
 
   /** True when the visible server list came from `search3` (already filtered by the server). */
   const serverSearchActive = source === "server" && !!query && searchResults !== null;
@@ -354,6 +360,8 @@ export function useLibrary() {
     currentTrackId,
     /** More album pages are still streaming in from the server. */
     albumsLoading,
+    playlistStatus,
+    refreshPlaylists,
     /** A server-side search request is in flight. */
     searching,
     /** The visible server list came from `search3`, not the browse list. */
