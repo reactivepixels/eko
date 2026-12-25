@@ -6,8 +6,9 @@
 
 import { describe, it, expect, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { useLibrary } from "./useLibrary";
+import { compareLibraryCards, useLibrary, type LibraryCard } from "./useLibrary";
 import { useUiStore } from "../store/useUiStore";
+import { useSubsonic } from "../subsonic/useSubsonic";
 import type { MenuItem } from "../player/ContextMenu";
 import type { Track } from "../types";
 
@@ -22,6 +23,17 @@ vi.mock("../store/useUiStore", async (importOriginal) => {
     real,
   );
   return { ...mod, useUiStore: live };
+});
+
+vi.mock("../subsonic/useSubsonic", async (importOriginal) => {
+  const mod = await importOriginal<typeof import("../subsonic/useSubsonic")>();
+  const real = mod.useSubsonic;
+  const live = Object.assign(
+    (selector?: (s: ReturnType<typeof real.getState>) => unknown) =>
+      selector ? selector(real.getState()) : real.getState(),
+    real,
+  );
+  return { ...mod, useSubsonic: live };
 });
 
 const LABEL = "Instant Mix from this track";
@@ -46,5 +58,66 @@ describe("track context menu", () => {
     expect(labels(menuFor("local", { id: "l1", subsonicId: "so-1" }))).not.toContain(LABEL);
     expect(labels(menuFor("server", { id: "s1" }))).not.toContain(LABEL);
     expect(labels(menuFor("server", { id: "s1", subsonicId: "so-1" }))).toContain(LABEL);
+  });
+});
+
+describe("compareLibraryCards", () => {
+  const cards: LibraryCard[] = [
+    { id: "1", name: "Zebra", artist: "Beta", sub: "", cover: null, year: 2010 },
+    { id: "2", name: "Alpha", artist: "Alpha", sub: "", cover: null, year: 2020 },
+    { id: "3", name: "Middle", artist: "Beta", sub: "", cover: null, year: 2005 },
+  ];
+
+  it("sorts by artist, then year, then name", () => {
+    const out = [...cards].sort((a, b) => compareLibraryCards(a, b, "artist"));
+    expect(out.map((c) => c.id)).toEqual(["2", "3", "1"]);
+  });
+
+  it("sorts by album title", () => {
+    const out = [...cards].sort((a, b) => compareLibraryCards(a, b, "name"));
+    expect(out.map((c) => c.id)).toEqual(["2", "3", "1"]);
+  });
+
+  it("sorts by year descending, then artist", () => {
+    const out = [...cards].sort((a, b) => compareLibraryCards(a, b, "year"));
+    expect(out.map((c) => c.id)).toEqual(["2", "1", "3"]);
+  });
+});
+
+describe("server search query matching", () => {
+  it("falls back to instant local filtering while search3 results belong to an older query", () => {
+    useUiStore.setState({ source: "server", libSection: "albums", query: "amber" });
+    useSubsonic.setState({
+      connected: true,
+      albums: [
+        { id: "a1", name: "Amber Horizon", artist: "Tycho" },
+        { id: "a2", name: "Velvet Echo", artist: "Boards" },
+      ],
+      searchResults: {
+        query: "amb",
+        albums: [{ id: "a9", name: "Old Server Hit", artist: "Someone" }],
+        tracks: [],
+      },
+    });
+    let snap: ReturnType<typeof useLibrary> | null = null;
+    function Probe() {
+      snap = useLibrary();
+      return null;
+    }
+    renderToStaticMarkup(<Probe />);
+    expect(snap!.serverSearchActive).toBe(false);
+    expect(snap!.visibleCards.map((c) => c.id)).toEqual(["a1"]);
+
+    // Once search3 completes for "amber", server results take over.
+    useSubsonic.setState({
+      searchResults: {
+        query: "amber",
+        albums: [{ id: "a9", name: "Server Amber Hit", artist: "Someone" }],
+        tracks: [],
+      },
+    });
+    renderToStaticMarkup(<Probe />);
+    expect(snap!.serverSearchActive).toBe(true);
+    expect(snap!.visibleCards.map((c) => c.id)).toEqual(["a9"]);
   });
 });

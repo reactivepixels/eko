@@ -1,3 +1,4 @@
+import { memo, useCallback, type MouseEvent } from "react";
 import { formatTime, trackLabel } from "../lib/format";
 import { LocalCover } from "./LocalCover";
 import { Marquee } from "./Marquee";
@@ -5,6 +6,48 @@ import { useContextMenu } from "./ContextMenu";
 import { useLibrary, type LibraryCard } from "../hooks/useLibrary";
 import { OfflineView } from "../offline/OfflinePanel";
 import { SmartPlaylistsView } from "../smartPlaylists/SmartPlaylistsView";
+
+/**
+ * Memoized album grid so unrelated `LibraryView` state changes (context-menu open/close,
+ * `currentTrackId` advancing during playback) never re-render thousands of album cards.
+ */
+const AlbumGrid = memo(function AlbumGrid({
+  list,
+  query,
+  onOpenAlbum,
+  onContextMenu,
+}: {
+  list: LibraryCard[];
+  query: string;
+  onOpenAlbum: (id: string) => void;
+  onContextMenu: (c: LibraryCard, e: MouseEvent) => void;
+}) {
+  if (list.length === 0) {
+    return <div className="empty">{query ? "No matches." : "No albums found."}</div>;
+  }
+  return (
+    <div className="grid">
+      {list.map((c) => (
+        <div
+          key={c.id}
+          className="card"
+          onClick={() => onOpenAlbum(c.id)}
+          onContextMenu={(e) => onContextMenu(c, e)}
+        >
+          <div className="cover">
+            {c.cover ? (
+              <img src={c.cover} alt="" />
+            ) : c.localPath ? (
+              <LocalCover path={c.localPath} />
+            ) : null}
+          </div>
+          <Marquee className="ct" text={c.name} hover />
+          <div className="ca">{c.artist}</div>
+        </div>
+      ))}
+    </div>
+  );
+});
 
 /**
  * Porcelain library surface: pure presentation over the shared `useLibrary()` brain.
@@ -15,7 +58,12 @@ export function LibraryView() {
   const lib = useLibrary();
   const { open: openMenu, menu } = useContextMenu();
 
-  const albumMenu = (c: LibraryCard) => openMenu(lib.albumMenuItems(c));
+  const { openAlbum, albumMenuItems } = lib;
+  const handleOpenAlbum = useCallback((id: string) => void openAlbum(id), [openAlbum]);
+  const handleAlbumContextMenu = useCallback(
+    (c: LibraryCard, e: MouseEvent) => openMenu(albumMenuItems(c))(e),
+    [openMenu, albumMenuItems],
+  );
   const trackMenu = (tracks: Parameters<typeof lib.trackMenuItems>[0], i: number) =>
     openMenu(lib.trackMenuItems(tracks, i));
 
@@ -32,14 +80,15 @@ export function LibraryView() {
     currentTrackId: curId,
     albumsLoading,
     searching,
-    serverSearchActive,
     songsLoading,
     songsLoaded,
     cards,
-    folders,
-    playlists,
-    artists,
-    tracksIndex,
+    visibleCards,
+    artistCards,
+    visibleFolders,
+    visiblePlaylists,
+    visibleArtists,
+    visibleTracks,
     detail,
     artist,
   } = lib;
@@ -117,8 +166,10 @@ export function LibraryView() {
           <div>
             <h2>{detail.name}</h2>
             <div className="meta">
-              {detail.artist} · {detail.tracks.length} tracks ·{" "}
-              {formatTime(detail.tracks.reduce((a, t) => a + (t.duration || 0), 0))}
+              {detail.artist}
+              {detail.loading
+                ? " · Loading tracks…"
+                : ` · ${detail.tracks.length} tracks · ${formatTime(detail.tracks.reduce((a, t) => a + (t.duration || 0), 0))}`}
             </div>
             <div className="detail-actions">
               <div
@@ -163,18 +214,22 @@ export function LibraryView() {
           </div>
         </div>
         <div className="tracklist">
-          {detail.tracks.map((t, i) => (
-            <div
-              key={t.id}
-              className={`trow${t.id === curId ? " playing" : ""}`}
-              onClick={() => lib.playFrom(detail.tracks, i)}
-              onContextMenu={trackMenu(detail.tracks, i)}
-            >
-              <span className="n">{String(i + 1).padStart(2, "0")}</span>
-              <span className="tt">{trackLabel(t)}</span>
-              <span className="du">{formatTime(t.duration)}</span>
-            </div>
-          ))}
+          {detail.loading && detail.tracks.length === 0 ? (
+            <div className="empty">Loading tracks…</div>
+          ) : (
+            detail.tracks.map((t, i) => (
+              <div
+                key={t.id}
+                className={`trow${t.id === curId ? " playing" : ""}`}
+                onClick={() => lib.playFrom(detail.tracks, i)}
+                onContextMenu={trackMenu(detail.tracks, i)}
+              >
+                <span className="n">{String(i + 1).padStart(2, "0")}</span>
+                <span className="tt">{trackLabel(t)}</span>
+                <span className="du">{formatTime(t.duration)}</span>
+              </div>
+            ))
+          )}
         </div>
         {menu}
       </div>
@@ -198,37 +253,21 @@ export function LibraryView() {
     </div>
   );
 
-  const albumGrid = (list: LibraryCard[]) =>
-    list.length === 0 ? (
-      <div className="empty">{query ? "No matches." : "No albums found."}</div>
-    ) : (
-      <div className="grid">
-        {menu}
-        {lib.sortCards(list).map((c) => (
-          <div
-            key={c.id}
-            className="card"
-            onClick={() => void lib.openAlbum(c.id)}
-            onContextMenu={albumMenu(c)}
-          >
-            <div className="cover">
-              {c.cover ? (
-                <img src={c.cover} alt="" />
-              ) : c.localPath ? (
-                <LocalCover path={c.localPath} />
-              ) : null}
-            </div>
-            <Marquee className="ct" text={c.name} hover />
-            <div className="ca">{c.artist}</div>
-          </div>
-        ))}
-      </div>
-    );
+  const albumGrid = (list: LibraryCard[]) => (
+    <>
+      <AlbumGrid
+        list={list}
+        query={query}
+        onOpenAlbum={handleOpenAlbum}
+        onContextMenu={handleAlbumContextMenu}
+      />
+      {menu}
+    </>
+  );
 
   // ---- ARTISTS ----
   if (section === "artists") {
     if (artist) {
-      const list = cards.filter((c) => c.artist === artist);
       return (
         <div className="view">
           <div
@@ -244,21 +283,20 @@ export function LibraryView() {
           <div className="lib-head">
             <h2 className="lib-title">{artist}</h2>
             <span className="lib-count">
-              {list.length} {list.length === 1 ? "album" : "albums"}
+              {artistCards.length} {artistCards.length === 1 ? "album" : "albums"}
             </span>
           </div>
-          {albumGrid(list)}
+          {albumGrid(artistCards)}
         </div>
       );
     }
-    const list = query ? artists.filter((a) => a.name.toLowerCase().includes(query)) : artists;
     return (
       <div className="view">
-        {list.length === 0 ? (
+        {visibleArtists.length === 0 ? (
           <div className="empty">{query ? "No matches." : "No artists found."}</div>
         ) : (
           <div className="tracklist">
-            {list.map((a) => (
+            {visibleArtists.map((a) => (
               <div key={a.name} className="trow" onClick={() => lib.openArtist(a.name)}>
                 <span className="tt">{a.name}</span>
                 <span className="du">
@@ -287,28 +325,23 @@ export function LibraryView() {
               : "Your server doesn't serve a full track list: browse via Albums or Artists, or search to find tracks by title."}
         </div>
       );
-    // Server results are already filtered by `search3`; only filter a local index here.
-    const tracks =
-      query && !serverSearchActive
-        ? tracksIndex.filter((t) => trackLabel(t).toLowerCase().includes(query))
-        : tracksIndex;
     return (
       <div className="view">
-        {searching && tracks.length === 0 ? (
+        {searching && visibleTracks.length === 0 ? (
           <div className="empty">Searching…</div>
-        ) : songsLoading && tracks.length === 0 ? (
+        ) : songsLoading && visibleTracks.length === 0 ? (
           // The walk streams pages in, so this only shows before page 1 lands.
           <div className="empty">Building the track index…</div>
-        ) : tracks.length === 0 ? (
+        ) : visibleTracks.length === 0 ? (
           <div className="empty">{query ? "No matches." : "No tracks."}</div>
         ) : (
           <div className="tracklist">
-            {tracks.map((t, i) => (
+            {visibleTracks.map((t, i) => (
               <div
                 key={t.id}
                 className={`trow${t.id === curId ? " playing" : ""}`}
-                onClick={() => lib.playFrom(tracks, i)}
-                onContextMenu={trackMenu(tracks, i)}
+                onClick={() => lib.playFrom(visibleTracks, i)}
+                onContextMenu={trackMenu(visibleTracks, i)}
               >
                 <span className="tt">{trackLabel(t)}</span>
                 <span className="du">{formatTime(t.duration)}</span>
@@ -329,14 +362,13 @@ export function LibraryView() {
           Your server organises music by tags: browse via Albums or Artists.
         </div>
       );
-    const list = query ? folders.filter((f) => f.name.toLowerCase().includes(query)) : folders;
     return (
       <div className="view">
-        {list.length === 0 ? (
+        {visibleFolders.length === 0 ? (
           <div className="empty">{query ? "No matches." : "No folders."}</div>
         ) : (
           <div className="tracklist">
-            {list.map((f) => (
+            {visibleFolders.map((f) => (
               <div key={f.path} className="trow" onClick={() => lib.openFolder(f)}>
                 <span className="tt">{f.name}</span>
                 <span className="du">{f.tracks.length} tracks</span>
@@ -352,14 +384,13 @@ export function LibraryView() {
   if (section === "playlists") {
     if (!capabilities.playlists)
       return <div className="empty">Playlists for local files are coming soon.</div>;
-    const list = query ? playlists.filter((p) => p.name.toLowerCase().includes(query)) : playlists;
     return (
       <div className="view">
-        {list.length === 0 ? (
+        {visiblePlaylists.length === 0 ? (
           <div className="empty">{query ? "No matches." : "No playlists on your server."}</div>
         ) : (
           <div className="tracklist">
-            {list.map((p) => (
+            {visiblePlaylists.map((p) => (
               <div key={p.id} className="trow" onClick={() => void lib.openPlaylist(p.id)}>
                 <span className="tt">{p.name}</span>
                 <span className="du">
@@ -374,11 +405,14 @@ export function LibraryView() {
   }
 
   // ---- ALBUMS (default) ----
-  const list = query ? cards.filter(lib.matchesQuery) : cards;
   return (
     <div className="view">
       {cards.length > 1 && sortBar}
-      {searching && list.length === 0 ? <div className="empty">Searching…</div> : albumGrid(list)}
+      {searching && visibleCards.length === 0 ? (
+        <div className="empty">Searching…</div>
+      ) : (
+        albumGrid(visibleCards)
+      )}
       {/* Large libraries stream in page by page: say so, so a partial grid doesn't read as
           "these are all my albums". */}
       {albumsLoading && !query && (

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 /** One entry in a context menu. A `separator` draws a divider; otherwise it's an action. */
 export type MenuItem =
@@ -21,11 +21,14 @@ export function useContextMenu() {
   const [state, setState] = useState<MenuState | null>(null);
   const ref = useRef<HTMLDivElement>(null);
 
-  const open = (items: MenuItem[]) => (e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setState({ x: e.clientX, y: e.clientY, items });
-  };
+  const open = useCallback(
+    (items: MenuItem[]) => (e: React.MouseEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setState({ x: e.clientX, y: e.clientY, items });
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!state) return;
