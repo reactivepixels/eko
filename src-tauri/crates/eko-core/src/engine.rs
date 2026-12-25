@@ -30,10 +30,11 @@
 //! # Streaming decode
 //!
 //! Decoding is streamed via [`symphonia`]: playback starts as soon as the first batch
-//! of packets has been decoded, and a background decode loop appends to a growing
-//! `Mutex<Vec<f32>>` while the cpal callback consumes from the front. The full decoded
-//! buffer is retained in memory for the duration of the track so that seeking and the
-//! FFT spectrum analyser both have O(1) random access.
+//! of packets has been decoded, and a background decode loop appends to a
+//! `Mutex<Pcm>` (see `crate::pcm`) while the cpal callback reads from it. The playing
+//! item's decoded audio stays in memory until the item ends, so that seeking and the FFT
+//! spectrum analyser both have O(1) random access. Once the playhead moves on to the next
+//! item, the finished one is freed. A stopped session frees all of it.
 //!
 //! # Realtime-safety of the cpal audio callback
 //!
@@ -58,27 +59,26 @@
 //! 1. `cb.eq.lock()` — to read EQ parameters.
 //! 2. `cb.samples.lock()` — to read decoded PCM samples.
 //!
-//! Both are held for a very short critical section (a parameter copy and a
-//! `copy_from_slice` / per-sample arithmetic pass), and the only other thread that
-//! contends for `samples` is the decode loop, which holds it briefly to `extend_from_slice`
-//! a local chunk. There is no allocation inside either locked region.
+//! Both are held for a very short critical section (a parameter copy and a sample copy /
+//! per-sample arithmetic pass), and the only other thread that contends for `samples` for
+//! any length of time is the decode loop, which holds it briefly to append a local chunk
+//! or to take finished blocks out. The callback itself allocates nothing.
 //!
 //! **Why this is acceptable in practice:**
 //!
 //! On macOS with a typical 512-sample buffer at 44.1 kHz the callback deadline is
-//! ~11 ms. The decode thread holds `samples` for at most a few microseconds per
-//! `extend_from_slice` call, and because `Vec::extend_from_slice` only reallocates
-//! when the capacity is exhausted — and the Vec is pre-growing by 16-packet batches —
-//! reallocation is rare and brief. In a single-producer / single-consumer pattern like
+//! ~11 ms. The decode thread holds `samples` for as long as it takes to copy one batch of
+//! 16 packets. Blocks are added and removed without moving the audio already there, and
+//! finished blocks are freed after the lock is let go, so the time does not grow with the
+//! length of the session. In a single-producer / single-consumer pattern like
 //! this the probability of the callback catching the decode thread mid-lock is low, and
 //! the contention window is far shorter than any realistic deadline.
 //!
 //! **The known caveat:**
 //!
-//! This is still *not* formally realtime-safe. A sufficiently slow system, a large
-//! reallocation, or OS scheduling jitter could in principle cause a contended lock to
-//! exceed the callback deadline. In practice, on a modern Mac, glitches from this source
-//! have not been observed.
+//! This is still *not* formally realtime-safe. A sufficiently slow system or OS scheduling
+//! jitter could in principle cause a contended lock to exceed the callback deadline. In
+//! practice, on a modern Mac, glitches from this source have not been observed.
 //!
 //! **The principled improvement (documented future option):**
 //!
@@ -249,6 +249,7 @@ impl EqParams {
 // The biquad filter lives in `crate::biquad` so the
 // graphic EQ here and the parametric EQ build coefficients from one source.
 use crate::biquad::Biquad;
+use crate::pcm::Pcm;
 
 // ── EQ mode (Graphic | Parametric) ───────────────────────────────────────────
 
@@ -415,6 +416,23 @@ fn rearm(shared: &Shared) -> Rearmed {
     found
 }
 
+/// Free the items that have finished playing. Seeking never leaves the playing item, and
+/// going back to an earlier one starts a new session, so nothing reads them again.
+fn release_played(shared: &Shared) {
+    let pos = shared.pos.load(Ordering::SeqCst);
+    let playing_from = {
+        let starts = shared.seg_starts.lock().unwrap();
+        starts[segment_at(&starts, pos)]
+    };
+    if playing_from == 0 {
+        return;
+    }
+    // The guard is gone by the end of this line, so the blocks are freed without the audio
+    // callback waiting on them.
+    let played = shared.samples.lock().unwrap().release_before(playing_from);
+    drop(played);
+}
+
 /// Commands sent from the Tauri command handlers to the decode/playback thread.
 enum Cmd {
     Pause,
@@ -438,7 +456,8 @@ struct Shared {
     done: AtomicBool,
     device: Mutex<String>,
     bands: Mutex<Vec<f32>>,
-    samples: Mutex<Vec<f32>>,
+    /// Decoded audio. Positions here are absolute for the session: see [`Pcm`].
+    samples: Mutex<Pcm>,
     /// Lock-free DSP parameter handoff.
     dsp_input: Mutex<triple_buffer::Input<DspSnapshot>>,
     vol: AtomicU32,
@@ -645,7 +664,7 @@ fn analyze(shared: &Shared, fft: &StdArc<dyn Fft<f32>>, fbuf: &mut [Complex<f32>
     let ch = (shared.channels.load(Ordering::Relaxed) as usize).max(1);
     {
         let buf = shared.samples.lock().unwrap();
-        let frames = buf.len() / ch;
+        let frames = buf.end() / ch;
         if frames < FFT_N {
             return;
         }
@@ -654,7 +673,7 @@ fn analyze(shared: &Shared, fft: &StdArc<dyn Fft<f32>>, fbuf: &mut [Complex<f32>
             let fi = start + i;
             let mut s = 0.0;
             for c in 0..ch {
-                s += buf[fi * ch + c];
+                s += buf.sample(fi * ch + c);
             }
             s /= ch as f32;
             let w = 0.5 - 0.5 * (2.0 * PI * i as f32 / (FFT_N as f32 - 1.0)).cos();
@@ -1014,23 +1033,23 @@ fn decode_and_play(
             let rg = f32::from_bits(cb.rg_gain.load(Ordering::Relaxed));
             let bit_perfect = is_bitperfect(eq_active, vol, rg);
             let buf = cb.samples.lock().unwrap_or_else(|e| e.into_inner());
-            let len = buf.len();
+            let len = buf.end();
             let mut p = cb.pos.load(Ordering::Relaxed);
             for frame in data.chunks_mut(out_ch) {
                 if p + out_ch <= len {
                     if bit_perfect {
-                        frame.copy_from_slice(&buf[p..p + out_ch]);
+                        buf.copy_to(p, frame);
                     } else {
-                        for c in 0..out_ch {
+                        for (c, out) in frame.iter_mut().enumerate() {
                             let cc = c.min(MAX_CH - 1);
-                            let mut x = buf[p + c];
+                            let mut x = buf.sample(p + c);
                             if eq_active {
                                 x *= pre;
                                 for b in 0..n_coeffs {
                                     x = coeffs[b].process(&mut band_state[b][cc], x);
                                 }
                             }
-                            frame[c] = x * vol * rg;
+                            *out = x * vol * rg;
                         }
                     }
                     p += out_ch;
@@ -1110,7 +1129,7 @@ fn decode_and_play(
                 }
             }
             if !local.is_empty() {
-                shared.samples.lock().unwrap().extend_from_slice(&local);
+                shared.samples.lock().unwrap().extend(&local);
             }
             if !decoding {
                 awaiting_next = true;
@@ -1163,7 +1182,7 @@ fn decode_and_play(
             };
             match joined {
                 Some((uid, nd)) => {
-                    let boundary = shared.samples.lock().unwrap().len();
+                    let boundary = shared.samples.lock().unwrap().end();
                     shared.seg_starts.lock().unwrap().push(boundary);
                     shared.seg_meta.lock().unwrap().push(SegMeta {
                         uid,
@@ -1183,12 +1202,14 @@ fn decode_and_play(
                     decoding = true;
                 }
                 None => {
-                    let actual = shared.samples.lock().unwrap().len();
+                    let actual = shared.samples.lock().unwrap().end();
                     shared.total.store(actual, Ordering::SeqCst);
                     shared.done.store(true, Ordering::SeqCst);
                 }
             }
         }
+
+        release_played(&shared);
 
         if last_analyze.elapsed() >= Duration::from_millis(33) {
             analyze(&shared, &fft, &mut fbuf);
@@ -1211,7 +1232,7 @@ fn decode_and_play(
                     let cur = shared.pos.load(Ordering::SeqCst);
                     let i = segment_at(&starts, cur);
                     let track_start = starts[i];
-                    let len = shared.samples.lock().unwrap().len();
+                    let len = shared.samples.lock().unwrap().end();
                     // Seek upper bound:
                     //  - a non-final segment ends at the next boundary (fixed);
                     //  - the final segment, once fully decoded, ends at the real decoded `len`;
@@ -1262,6 +1283,12 @@ fn decode_and_play(
             break;
         }
     }
+
+    // The engine keeps this session's state until the next one starts, so its status can
+    // still be read. Its audio must not stay with it.
+    drop(stream);
+    let rest = shared.samples.lock().unwrap().release_all();
+    drop(rest);
 }
 
 fn stop_current(engine: &Engine) {
@@ -1286,7 +1313,7 @@ fn new_shared(
         done: AtomicBool::new(false),
         device: Mutex::new(String::new()),
         bands: Mutex::new(vec![0.0; N_BANDS]),
-        samples: Mutex::new(Vec::new()),
+        samples: Mutex::new(Pcm::default()),
         dsp_input: Mutex::new(dsp_input),
         vol: AtomicU32::new(settings.vol_gain.to_bits()),
         rg_gain: AtomicU32::new(1.0f32.to_bits()),
@@ -1618,7 +1645,7 @@ fn status_of(sh: &Shared) -> EngineStatus {
     let pos_in = pos.saturating_sub(track_start) as u64;
     let denom = rate as u64 * ch as u64;
     // Decoded-so-far point within the current track (the "buffered" extent on the scrubber).
-    let buffered = sh.samples.lock().unwrap().len();
+    let buffered = sh.samples.lock().unwrap().end();
     let buffered_in = buffered.saturating_sub(track_start).min(track_total) as u64;
     let meta = sh
         .seg_meta
@@ -2032,7 +2059,7 @@ mod tests {
                 codec: "flac".into(),
             })
             .collect();
-        sh.samples.lock().unwrap().resize(len, 0.0);
+        sh.samples.lock().unwrap().extend(&vec![0.0; len]);
         sh.total.store(len, Ordering::SeqCst);
         sh.pos.store(pos, Ordering::SeqCst);
         sh
@@ -2074,7 +2101,7 @@ mod tests {
     fn rearm_cuts_the_lookahead_and_reopens_the_question() {
         let sh = session(&[0, 100, 200], &[("a", 16), ("b", 16), ("c", 16)], 300, 150);
         assert_eq!(rearm(&sh), Rearmed::Lookahead);
-        assert_eq!(sh.samples.lock().unwrap().len(), 200);
+        assert_eq!(sh.samples.lock().unwrap().end(), 200);
         assert_eq!(*sh.seg_starts.lock().unwrap(), vec![0, 100]);
         assert_eq!(sh.seg_meta.lock().unwrap().len(), 2);
         assert_eq!(sh.total.load(Ordering::SeqCst), 200);
@@ -2096,7 +2123,55 @@ mod tests {
     fn rearm_before_the_decoder_has_asked_changes_nothing() {
         let sh = session(&[0], &[("a", 16)], 300, 250);
         assert_eq!(rearm(&sh), Rearmed::Nothing);
-        assert_eq!(sh.samples.lock().unwrap().len(), 300);
+        assert_eq!(sh.samples.lock().unwrap().end(), 300);
+    }
+
+    #[test]
+    fn a_long_gapless_session_only_holds_what_is_still_to_play() {
+        // Ten four-minute items, joined one after another as a queue would be.
+        let item = 44_100 * 2 * 240;
+        let (sh, _out) = new_shared(&Settings::default(), Arc::new(NoNext));
+        sh.rate.store(44_100, Ordering::SeqCst);
+        let audio = vec![0.25f32; item];
+        let mut most = 0;
+        for i in 0..10 {
+            if i > 0 {
+                sh.seg_starts.lock().unwrap().push(i * item);
+            }
+            sh.seg_meta.lock().unwrap().push(SegMeta {
+                uid: format!("t{i}"),
+                ..SegMeta::default()
+            });
+            sh.samples.lock().unwrap().extend(&audio);
+            sh.total.store((i + 1) * item, Ordering::SeqCst);
+            // The playhead has just crossed into this item.
+            sh.pos.store(i * item + 100, Ordering::SeqCst);
+            release_played(&sh);
+            let pcm = sh.samples.lock().unwrap();
+            most = most.max(pcm.end() - pcm.start());
+        }
+        assert!(
+            most < item + item / 10,
+            "held {:.1} items' worth of audio",
+            most as f64 / item as f64
+        );
+        // The item that is playing is all still there, back to its first sample.
+        let pcm = sh.samples.lock().unwrap();
+        assert_eq!(pcm.sample(9 * item), 0.25);
+        assert_eq!(pcm.sample(10 * item - 1), 0.25);
+        drop(pcm);
+        // And what the UI is told has not moved.
+        let st = status_of(&sh);
+        assert_eq!((st.uid.as_str(), st.seg), ("t9", 9));
+        assert_eq!((st.dur_ms, st.buffered_ms), (240_000, 240_000));
+    }
+
+    #[test]
+    fn nothing_is_released_while_its_item_is_playing() {
+        let item = 44_100 * 2 * 60;
+        let sh = session(&[0, item], &[("a", 16), ("b", 16)], item * 2, item - 2);
+        release_played(&sh);
+        assert_eq!(sh.samples.lock().unwrap().start(), 0);
     }
 
     #[test]
