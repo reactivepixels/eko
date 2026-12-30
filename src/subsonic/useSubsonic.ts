@@ -165,13 +165,9 @@ const MAX_ALBUMS = 300_000;
 export const MAX_SONGS = 100_000;
 
 /**
- * The library state a freshly-connected server starts from.
- *
- * Spread into EVERY block that flips `connected: true`, and into `disconnect`. This exists as
- * one function because it used to be an inline list duplicated across `connect` and
- * `addAndConnect`, and adding the track index to only one of them meant a second server
- * silently inherited the first server's tracks — `songsLoaded` was already true, so no walk
- * ran to correct it. A new object each call: these are state values, never shared.
+ * The last loaded copy of each album and playlist, so reopening one can paint at once. Only a
+ * placeholder: `openAlbum` / `openPlaylist` always ask the server, because either can be edited
+ * there at any time.
  */
 const MAX_DETAIL_CACHE = 200;
 const albumDetailCache = new Map<string, { album: SubAlbum; tracks: Track[] }>();
@@ -186,6 +182,15 @@ function cacheSet<V>(cache: Map<string, V>, key: string, value: V) {
   }
 }
 
+/**
+ * The library state a freshly-connected server starts from.
+ *
+ * Spread into EVERY block that flips `connected: true`, and into `disconnect`. This exists as
+ * one function because it used to be an inline list duplicated across `connect` and
+ * `addAndConnect`, and adding the track index to only one of them meant a second server
+ * silently inherited the first server's tracks — `songsLoaded` was already true, so no walk
+ * ran to correct it. A new object each call: these are state values, never shared.
+ */
 function freshLibrary() {
   albumDetailCache.clear();
   playlistDetailCache.clear();
@@ -298,7 +303,9 @@ interface SubsonicState {
   loadSongs: () => Promise<void>;
 
   playAlbum: (id: string) => Promise<void>;
+  /** The last loaded copy, possibly out of date: something to show while `openAlbum` runs. */
   getCachedAlbum: (id: string) => { album: SubAlbum; tracks: Track[] } | undefined;
+  /** As `getCachedAlbum`, for `openPlaylist`. */
   getCachedPlaylist: (id: string) => { name: string; tracks: Track[] } | undefined;
   openAlbum: (id: string) => Promise<{ album: SubAlbum; tracks: Track[] }>;
   openPlaylist: (id: string) => Promise<{ name: string; tracks: Track[] }>;
@@ -720,8 +727,6 @@ export const useSubsonic = create<SubsonicState>((set, get) => ({
   getCachedPlaylist: (id) => playlistDetailCache.get(id),
 
   openAlbum: async (id) => {
-    const cached = albumDetailCache.get(id);
-    if (cached) return cached;
     const gen = loadGen;
     const { album, songs } = await getAlbum(id);
     const result = { album, tracks: songs.map(toTrack) };
@@ -730,8 +735,6 @@ export const useSubsonic = create<SubsonicState>((set, get) => ({
   },
 
   openPlaylist: async (id) => {
-    const cached = playlistDetailCache.get(id);
-    if (cached) return cached;
     const gen = loadGen;
     const { name, songs } = await getPlaylist(id);
     const result = { name, tracks: songs.map(toTrack) };

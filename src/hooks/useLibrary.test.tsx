@@ -9,6 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { compareLibraryCards, useLibrary, type LibraryCard } from "./useLibrary";
 import { useUiStore } from "../store/useUiStore";
 import { useSubsonic } from "../subsonic/useSubsonic";
+import { usePlayerStore } from "../store/usePlayerStore";
 import type { MenuItem } from "../player/ContextMenu";
 import type { Track } from "../types";
 
@@ -68,6 +69,14 @@ describe("compareLibraryCards", () => {
     { id: "3", name: "Middle", artist: "Beta", sub: "", cover: null, year: 2005 },
   ];
 
+  const card = (name: string): LibraryCard => ({
+    id: name,
+    name,
+    artist: "",
+    sub: "",
+    cover: null,
+  });
+
   it("sorts by artist, then year, then name", () => {
     const out = [...cards].sort((a, b) => compareLibraryCards(a, b, "artist"));
     expect(out.map((c) => c.id)).toEqual(["2", "3", "1"]);
@@ -81,6 +90,44 @@ describe("compareLibraryCards", () => {
   it("sorts by year descending, then artist", () => {
     const out = [...cards].sort((a, b) => compareLibraryCards(a, b, "year"));
     expect(out.map((c) => c.id)).toEqual(["2", "1", "3"]);
+  });
+
+  it("orders symbols, digits, case and accents exactly as localeCompare does", () => {
+    const names = ["1", "[x", "¡a", "Zebra", "apple", "Apple", "Éclair", "eclair", "(What)", "_a"];
+    for (const a of names)
+      for (const b of names)
+        expect(Math.sign(compareLibraryCards(card(a), card(b), "name"))).toBe(
+          Math.sign(a.localeCompare(b)),
+        );
+  });
+
+  it("sorts to one order whatever order the cards arrive in", () => {
+    // Comparing some pairs by code unit and others by collator put these three in a cycle.
+    const sorted = (names: string[]) =>
+      names
+        .map(card)
+        .sort((a, b) => compareLibraryCards(a, b, "name"))
+        .map((c) => c.name);
+    const expected = ["1", "[x", "¡a"].sort((a, b) => a.localeCompare(b));
+    expect(sorted(["1", "[x", "¡a"])).toEqual(expected);
+    expect(sorted(["[x", "¡a", "1"])).toEqual(expected);
+    expect(sorted(["¡a", "1", "[x"])).toEqual(expected);
+  });
+});
+
+describe("playFrom", () => {
+  it("leaves the queue alone when there are no tracks to play", () => {
+    const playing = { id: "q1", title: "Playing" } as Track;
+    usePlayerStore.setState({ tracks: [playing], currentIndex: 0 });
+    let snap: ReturnType<typeof useLibrary> | null = null;
+    function Probe() {
+      snap = useLibrary();
+      return null;
+    }
+    renderToStaticMarkup(<Probe />);
+    snap!.playFrom([], 0);
+    expect(usePlayerStore.getState().tracks).toEqual([playing]);
+    expect(usePlayerStore.getState().currentIndex).toBe(0);
   });
 });
 

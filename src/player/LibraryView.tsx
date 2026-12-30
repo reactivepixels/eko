@@ -167,9 +167,10 @@ export function LibraryView() {
             <h2>{detail.name}</h2>
             <div className="meta">
               {detail.artist}
-              {detail.loading
-                ? " · Loading tracks…"
-                : ` · ${detail.tracks.length} tracks · ${formatTime(detail.tracks.reduce((a, t) => a + (t.duration || 0), 0))}`}
+              {detail.loading && " · Loading tracks…"}
+              {!detail.loading &&
+                !detail.retry &&
+                ` · ${detail.tracks.length} tracks · ${formatTime(detail.tracks.reduce((a, t) => a + (t.duration || 0), 0))}`}
             </div>
             <div className="detail-actions">
               <div
@@ -178,6 +179,7 @@ export function LibraryView() {
                 role="button"
                 tabIndex={0}
                 aria-label="Play all tracks"
+                aria-disabled={detail.tracks.length === 0}
                 onKeyDown={(e) =>
                   e.key === "Enter" || e.key === " " ? lib.playDetail(0) : undefined
                 }
@@ -190,6 +192,7 @@ export function LibraryView() {
                 role="button"
                 tabIndex={0}
                 aria-label="Play next"
+                aria-disabled={detail.tracks.length === 0}
                 title="Play after the current track"
                 onKeyDown={(e) =>
                   e.key === "Enter" || e.key === " " ? lib.playDetailNext() : undefined
@@ -203,6 +206,7 @@ export function LibraryView() {
                 role="button"
                 tabIndex={0}
                 aria-label="Add to queue"
+                aria-disabled={detail.tracks.length === 0}
                 title="Add to the end of the queue"
                 onKeyDown={(e) =>
                   e.key === "Enter" || e.key === " " ? lib.addDetailToQueue() : undefined
@@ -214,8 +218,21 @@ export function LibraryView() {
           </div>
         </div>
         <div className="tracklist">
-          {detail.loading && detail.tracks.length === 0 ? (
+          {detail.loading ? (
             <div className="empty">Loading tracks…</div>
+          ) : detail.retry ? (
+            <div className="empty">
+              <div>
+                Couldn't load tracks.{" "}
+                <button
+                  className="pillbtn"
+                  onKeyDown={(e) => e.stopPropagation()}
+                  onClick={detail.retry}
+                >
+                  Retry
+                </button>
+              </div>
+            </div>
           ) : (
             detail.tracks.map((t, i) => (
               <div

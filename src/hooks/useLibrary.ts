@@ -5,42 +5,24 @@ import { useLocal } from "../local/useLocal";
 import { usePlayerStore } from "../store/usePlayerStore";
 import { useSmartPlaylistStore } from "../smartPlaylists/useSmartPlaylistStore";
 import { offlineTrackMenuItems, offlineAlbumMenuItems } from "../offline/offlineMenu";
-import { coverAt } from "../subsonic/nativeSubsonic";
+import { coverAt, type SubAlbum } from "../subsonic/nativeSubsonic";
 import { trackLabel } from "../lib/format";
 import type { Track } from "../types";
 import type { MenuItem } from "../player/ContextMenu";
 
-/** Cached collator for non-ASCII strings (accents, CJK, etc.). */
+/** One collator for every sort, so all lists agree. Gives the same order as `localeCompare`. */
 const collator = new Intl.Collator();
-const NON_ASCII = /[^\x20-\x7e]/;
-
-function compareText(
-  a: string,
-  aLower: string | undefined,
-  b: string,
-  bLower: string | undefined,
-): number {
-  const al = aLower ?? a.toLowerCase();
-  const bl = bLower ?? b.toLowerCase();
-  if (!NON_ASCII.test(al) && !NON_ASCII.test(bl)) {
-    return al < bl ? -1 : al > bl ? 1 : 0;
-  }
-  return collator.compare(a, b);
-}
 
 /** Per-`cards` sort cache so toggling between Artist / Title / Year is O(1) on repeat clicks. */
 const sortCache = new WeakMap<LibraryCard[], Partial<Record<LibSort, LibraryCard[]>>>();
 
 export function compareLibraryCards(a: LibraryCard, b: LibraryCard, sort: LibSort): number {
-  if (sort === "name") return compareText(a.name, a.nameLower, b.name, b.nameLower);
-  if (sort === "year")
-    return (
-      (b.year ?? 0) - (a.year ?? 0) || compareText(a.artist, a.artistLower, b.artist, b.artistLower)
-    );
+  if (sort === "name") return collator.compare(a.name, b.name);
+  if (sort === "year") return (b.year ?? 0) - (a.year ?? 0) || collator.compare(a.artist, b.artist);
   return (
-    compareText(a.artist, a.artistLower, b.artist, b.artistLower) ||
+    collator.compare(a.artist, b.artist) ||
     (a.year ?? 0) - (b.year ?? 0) ||
-    compareText(a.name, a.nameLower, b.name, b.nameLower)
+    collator.compare(a.name, b.name)
   );
 }
 
@@ -73,6 +55,8 @@ export interface LibraryDetail {
   tracks: Track[];
   /** True while server tracks are being fetched after an optimistic open. */
   loading?: boolean;
+  /** Set when the tracks failed to load and there is nothing to show; loads them again. */
+  retry?: () => void;
   from?: string;
 }
 export interface LibraryFolder {
@@ -91,8 +75,63 @@ export interface LibraryCapabilities {
   playlists: boolean; // server playlists (server only)
 }
 
+/** A server album as a detail page. Without `tracks` it is only a header, still loading. */
+function albumDetail(album: SubAlbum | undefined, from: string, tracks?: Track[]): LibraryDetail {
+  return {
+    name: album?.name ?? "Album",
+    artist: album?.artist ?? "Unknown Artist",
+    cover: coverAt(album?.coverUrl, 600),
+    tracks: tracks ?? [],
+    loading: !tracks,
+    from,
+  };
+}
+
+/** As `albumDetail`, for a server playlist. */
+function playlistDetail(name = "Playlist", tracks?: Track[]): LibraryDetail {
+  return {
+    name,
+    artist: "Playlist",
+    cover: null,
+    tracks: tracks ?? [],
+    loading: !tracks,
+    from: "Playlists",
+  };
+}
+
+/**
+ * Show `first` at once, then replace it with the server's answer.
+ *
+ * `first` is either the last loaded copy or a header that is still loading. If the request
+ * fails, a loaded copy stays as it is, while a bare header gets a `retry` so the failure can't
+ * pass for an empty album. `isCurrent` turns false once the user has moved on, and a late
+ * answer is then dropped.
+ */
+export async function loadDetail(
+  first: LibraryDetail,
+  fetchDetail: () => Promise<LibraryDetail>,
+  isCurrent: () => boolean,
+  show: (detail: LibraryDetail) => void,
+): Promise<void> {
+  show(first);
+  let next: LibraryDetail;
+  try {
+    next = await fetchDetail();
+  } catch {
+    if (!first.loading) return;
+    next = {
+      ...first,
+      loading: false,
+      retry: () => void loadDetail(first, fetchDetail, isCurrent, show),
+    };
+  }
+  if (isCurrent()) show(next);
+}
+
 /** Replace the queue with `tracks` and start at `i` (shared by rows + menus). */
 function playFrom(tracks: Track[], i: number) {
+  // Nothing to play yet (still loading, or the load failed): leave the current queue alone.
+  if (tracks.length === 0) return;
   const p = usePlayerStore.getState();
   p.setQueue(tracks, false);
   void p.playAt(i);
@@ -180,11 +219,14 @@ export function useLibrary() {
   const [detail, setDetail] = useState<LibraryDetail | null>(null);
   const [artist, setArtist] = useState<string | null>(null);
   const detailGenRef = useRef(0);
+  // Every connect stores a new `config` object, so this also changes on a reconnect: album and
+  // playlist ids from the previous connection mean nothing to the next server.
+  const connection = useSubsonic((s) => (source === "server" ? s.config : null));
   useEffect(() => {
     detailGenRef.current++;
     setDetail(null);
     setArtist(null);
-  }, [source, section]);
+  }, [source, section, connection]);
 
   const cards: LibraryCard[] = useMemo(() => {
     if (source === "server") {
@@ -230,7 +272,7 @@ export function useLibrary() {
         name: path.slice(path.lastIndexOf("/") + 1) || path,
         tracks,
       }))
-      .sort((a, b) => a.name.localeCompare(b.name));
+      .sort((a, b) => collator.compare(a.name, b.name));
   }, [source, localAlbums]);
 
   /**
@@ -318,53 +360,33 @@ export function useLibrary() {
   };
 
   // ---- navigation ----
+  /** Start a new detail load. The returned check is true until anything supersedes it. */
+  const claimDetail = useCallback(() => {
+    const gen = ++detailGenRef.current;
+    const { config } = useSubsonic.getState();
+    return () => gen === detailGenRef.current && config === useSubsonic.getState().config;
+  }, []);
+
   const openAlbum = useCallback(
     async (id: string) => {
-      const gen = ++detailGenRef.current;
+      const isCurrent = claimDetail();
       const from = artist ?? "Albums";
       if (source === "server") {
         const sub = useSubsonic.getState();
         const cached = sub.getCachedAlbum(id);
-        if (cached) {
-          setDetail({
-            name: cached.album.name,
-            artist: cached.album.artist,
-            cover: coverAt(cached.album.coverUrl, 600),
-            tracks: cached.tracks,
-            loading: false,
-            from,
-          });
-          return;
-        }
-        // Optimistic open: show the detail header immediately from already-loaded metadata
-        // instead of blocking the click on the server round-trip.
-        const preview =
-          sub.albums.find((a) => a.id === id) ?? sub.searchResults?.albums.find((a) => a.id === id);
-        if (preview) {
-          setDetail({
-            name: preview.name,
-            artist: preview.artist,
-            cover: coverAt(preview.coverUrl, 600),
-            tracks: [],
-            loading: true,
-            from,
-          });
-        }
-        try {
-          const { album, tracks } = await sub.openAlbum(id);
-          if (gen !== detailGenRef.current) return;
-          setDetail({
-            name: album.name,
-            artist: album.artist,
-            cover: coverAt(album.coverUrl, 600),
-            tracks,
-            loading: false,
-            from,
-          });
-        } catch {
-          if (gen !== detailGenRef.current) return;
-          setDetail((prev) => (prev ? { ...prev, loading: false } : null));
-        }
+        const known =
+          cached?.album ??
+          sub.albums.find((a) => a.id === id) ??
+          sub.searchResults?.albums.find((a) => a.id === id);
+        await loadDetail(
+          albumDetail(known, from, cached?.tracks),
+          async () => {
+            const { album, tracks } = await sub.openAlbum(id);
+            return albumDetail(album, from, tracks);
+          },
+          isCurrent,
+          setDetail,
+        );
       } else {
         const a = useLocal.getState().openAlbum(id);
         if (a)
@@ -379,51 +401,29 @@ export function useLibrary() {
           });
       }
     },
-    [source, artist],
+    [source, artist, claimDetail],
   );
 
-  const openPlaylist = useCallback(async (id: string) => {
-    const gen = ++detailGenRef.current;
-    const sub = useSubsonic.getState();
-    const cached = sub.getCachedPlaylist(id);
-    if (cached) {
-      setDetail({
-        name: cached.name,
-        artist: "Playlist",
-        cover: null,
-        tracks: cached.tracks,
-        loading: false,
-        from: "Playlists",
-      });
-      return;
-    }
-    const preview = sub.playlists.find((p) => p.id === id);
-    if (preview) {
-      setDetail({
-        name: preview.name,
-        artist: "Playlist",
-        cover: null,
-        tracks: [],
-        loading: true,
-        from: "Playlists",
-      });
-    }
-    try {
-      const { name, tracks } = await sub.openPlaylist(id);
-      if (gen !== detailGenRef.current) return;
-      setDetail({
-        name,
-        artist: "Playlist",
-        cover: null,
-        tracks,
-        loading: false,
-        from: "Playlists",
-      });
-    } catch {
-      if (gen !== detailGenRef.current) return;
-      setDetail((prev) => (prev ? { ...prev, loading: false } : null));
-    }
-  }, []);
+  const openPlaylist = useCallback(
+    async (id: string) => {
+      const isCurrent = claimDetail();
+      const sub = useSubsonic.getState();
+      const cached = sub.getCachedPlaylist(id);
+      await loadDetail(
+        playlistDetail(
+          cached?.name ?? sub.playlists.find((p) => p.id === id)?.name,
+          cached?.tracks,
+        ),
+        async () => {
+          const { name, tracks } = await sub.openPlaylist(id);
+          return playlistDetail(name, tracks);
+        },
+        isCurrent,
+        setDetail,
+      );
+    },
+    [claimDetail],
+  );
 
   const openFolder = useCallback((folder: LibraryFolder) => {
     detailGenRef.current++;
@@ -445,25 +445,6 @@ export function useLibrary() {
   const closeArtist = useCallback(() => setArtist(null), []);
   /** Choose a local music folder (empty-state action). */
   const pickFolder = useCallback(() => void useLocal.getState().pickFolder(), []);
-
-  // ---- selectors (pure; presentation calls these instead of re-deriving) ----
-  const sortCards = useCallback(
-    (list: LibraryCard[]) => [...list].sort((a, b) => compareLibraryCards(a, b, sort)),
-    [sort],
-  );
-  /**
-   * Local filtering only. When the server did the filtering (`search3`), everything it returned
-   * is a match by definition — re-filtering here would wrongly drop hits the server matched on
-   * something we can't see (song title, genre, artist alias).
-   */
-  const matchesQuery = useCallback(
-    (c: LibraryCard) =>
-      serverSearchActive ||
-      !query ||
-      (c.nameLower ?? c.name.toLowerCase()).includes(query) ||
-      (c.artistLower ?? c.artist.toLowerCase()).includes(query),
-    [serverSearchActive, query],
-  );
 
   // ---- play / queue actions + context-menu item builders ----
   const tracksForCard = useCallback(
@@ -588,9 +569,6 @@ export function useLibrary() {
     closeDetail,
     closeArtist,
     pickFolder,
-    // selectors
-    sortCards,
-    matchesQuery,
     // actions / menus
     playFrom,
     albumMenuItems,

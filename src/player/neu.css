@@ -1089,6 +1089,11 @@ body {
 .detail-actions .btn {
   margin-top: 0;
 }
+/* No tracks to act on: still loading, or the load failed. */
+.detail-actions .btn[aria-disabled="true"] {
+  opacity: 0.4;
+  pointer-events: none;
+}
 .btn.ghost {
   background: var(--bg);
   color: var(--ink);
