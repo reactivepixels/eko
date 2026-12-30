@@ -1,13 +1,30 @@
-import { useEffect, useMemo, useState } from "react";
-import { useUiStore } from "../store/useUiStore";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { useUiStore, type LibSort } from "../store/useUiStore";
 import { useSubsonic } from "../subsonic/useSubsonic";
 import { useLocal } from "../local/useLocal";
 import { usePlayerStore } from "../store/usePlayerStore";
 import { useSmartPlaylistStore } from "../smartPlaylists/useSmartPlaylistStore";
 import { offlineTrackMenuItems, offlineAlbumMenuItems } from "../offline/offlineMenu";
-import { coverAt } from "../subsonic/nativeSubsonic";
+import { coverAt, type SubAlbum } from "../subsonic/nativeSubsonic";
+import { trackLabel } from "../lib/format";
 import type { Track } from "../types";
 import type { MenuItem } from "../player/ContextMenu";
+
+/** One collator for every sort, so all lists agree. Gives the same order as `localeCompare`. */
+const collator = new Intl.Collator();
+
+/** Per-`cards` sort cache so toggling between Artist / Title / Year is O(1) on repeat clicks. */
+const sortCache = new WeakMap<LibraryCard[], Partial<Record<LibSort, LibraryCard[]>>>();
+
+export function compareLibraryCards(a: LibraryCard, b: LibraryCard, sort: LibSort): number {
+  if (sort === "name") return collator.compare(a.name, b.name);
+  if (sort === "year") return (b.year ?? 0) - (a.year ?? 0) || collator.compare(a.artist, b.artist);
+  return (
+    collator.compare(a.artist, b.artist) ||
+    (a.year ?? 0) - (b.year ?? 0) ||
+    collator.compare(a.name, b.name)
+  );
+}
 
 /**
  * Headless library logic — the shared "brain" for any theme's library surface
@@ -26,6 +43,9 @@ export interface LibraryCard {
   cover: string | null;
   localPath?: string;
   year?: number;
+  /** Pre-lowercased fields for allocation-free instant filtering. */
+  nameLower?: string;
+  artistLower?: string;
 }
 export interface LibraryDetail {
   name: string;
@@ -33,6 +53,10 @@ export interface LibraryDetail {
   cover: string | null;
   coverPath?: string;
   tracks: Track[];
+  /** True while server tracks are being fetched after an optimistic open. */
+  loading?: boolean;
+  /** Set when the tracks failed to load and there is nothing to show; loads them again. */
+  retry?: () => void;
   from?: string;
 }
 export interface LibraryFolder {
@@ -51,8 +75,63 @@ export interface LibraryCapabilities {
   playlists: boolean; // server playlists (server only)
 }
 
+/** A server album as a detail page. Without `tracks` it is only a header, still loading. */
+function albumDetail(album: SubAlbum | undefined, from: string, tracks?: Track[]): LibraryDetail {
+  return {
+    name: album?.name ?? "Album",
+    artist: album?.artist ?? "Unknown Artist",
+    cover: coverAt(album?.coverUrl, 600),
+    tracks: tracks ?? [],
+    loading: !tracks,
+    from,
+  };
+}
+
+/** As `albumDetail`, for a server playlist. */
+function playlistDetail(name = "Playlist", tracks?: Track[]): LibraryDetail {
+  return {
+    name,
+    artist: "Playlist",
+    cover: null,
+    tracks: tracks ?? [],
+    loading: !tracks,
+    from: "Playlists",
+  };
+}
+
+/**
+ * Show `first` at once, then replace it with the server's answer.
+ *
+ * `first` is either the last loaded copy or a header that is still loading. If the request
+ * fails, a loaded copy stays as it is, while a bare header gets a `retry` so the failure can't
+ * pass for an empty album. `isCurrent` turns false once the user has moved on, and a late
+ * answer is then dropped.
+ */
+export async function loadDetail(
+  first: LibraryDetail,
+  fetchDetail: () => Promise<LibraryDetail>,
+  isCurrent: () => boolean,
+  show: (detail: LibraryDetail) => void,
+): Promise<void> {
+  show(first);
+  let next: LibraryDetail;
+  try {
+    next = await fetchDetail();
+  } catch {
+    if (!first.loading) return;
+    next = {
+      ...first,
+      loading: false,
+      retry: () => void loadDetail(first, fetchDetail, isCurrent, show),
+    };
+  }
+  if (isCurrent()) show(next);
+}
+
 /** Replace the queue with `tracks` and start at `i` (shared by rows + menus). */
 function playFrom(tracks: Track[], i: number) {
+  // Nothing to play yet (still loading, or the load failed): leave the current queue alone.
+  if (tracks.length === 0) return;
   const p = usePlayerStore.getState();
   p.setQueue(tracks, false);
   void p.playAt(i);
@@ -63,9 +142,12 @@ export function useLibrary() {
   const section = useUiStore((s) => s.libSection);
   const sort = useUiStore((s) => s.librarySort);
   const setSort = useUiStore((s) => s.setLibrarySort);
-  const query = useUiStore((s) => s.query)
-    .trim()
-    .toLowerCase();
+  const rawQuery = useUiStore((s) => s.query);
+  // Defer library filtering so the search <input> paints each keystroke on the next frame
+  // without waiting for large-list reconciliation.
+  const deferredRawQuery = useDeferredValue(rawQuery);
+  const query = deferredRawQuery.trim().toLowerCase();
+  const immediateQuery = rawQuery.trim().toLowerCase();
 
   const subAlbums = useSubsonic((s) => s.albums);
   const playlists = useSubsonic((s) => s.playlists);
@@ -81,6 +163,9 @@ export function useLibrary() {
   const serverSongs = useSubsonic((s) => s.songs);
   const songsLoading = useSubsonic((s) => s.songsLoading);
   const songsLoaded = useSubsonic((s) => s.songsLoaded);
+  // Every connect stores a new `config` object, so this also changes on a reconnect: search
+  // results, album ids and playlist ids from the previous connection mean nothing to the next.
+  const connection = useSubsonic((s) => (source === "server" ? s.config : null));
 
   /**
    * Debounced server-side search. Local libraries filter in memory (instant, no request), but a
@@ -95,13 +180,13 @@ export function useLibrary() {
   useEffect(() => {
     if (source !== "server" || !connected) return;
     const { runSearch, clearSearch } = useSubsonic.getState();
-    if (!query) {
+    if (!immediateQuery) {
       clearSearch();
       return;
     }
-    const t = setTimeout(() => void runSearch(query), 350);
+    const t = setTimeout(() => void runSearch(immediateQuery), 350);
     return () => clearTimeout(t);
-  }, [query, source, connected]);
+  }, [immediateQuery, source, connected, connection]);
 
   /**
    * Build the server's track index the first time Tracks is opened — not on connect.
@@ -117,23 +202,34 @@ export function useLibrary() {
     if (section === "playlists") void refreshPlaylists();
   }, [source, connected, section, refreshPlaylists]);
 
-  /** True when the visible server list came from `search3` (already filtered by the server). */
-  const serverSearchActive = source === "server" && !!query && searchResults !== null;
+  /**
+   * True only when `searchResults` was produced for the CURRENT query. While a new query is
+   * debouncing or in flight, this falls back to `false` so loaded albums/tracks still filter
+   * instantaneously in memory instead of appearing frozen until `search3` returns.
+   */
+  const serverSearchActive =
+    source === "server" && !!query && searchResults !== null && searchResults.query === query;
+  // Covers the debounce as well as the request, so a list that is empty until the answer
+  // arrives reads as "Searching…" and not as "No matches."
+  const searchPending = connected && source === "server" && !!query && !serverSearchActive;
   const localAlbums = useLocal((s) => s.albums);
   const localStatus = useLocal((s) => s.status);
   const localRoot = useLocal((s) => s.rootName);
 
-  const curIdx = usePlayerStore((s) => s.currentIndex);
-  const queue = usePlayerStore((s) => s.tracks);
-  const currentTrackId = curIdx !== null ? queue[curIdx]?.id : undefined;
+  // Single primitive selector: unrelated queue edits (add/reorder) don't re-render the library.
+  const currentTrackId = usePlayerStore((s) =>
+    s.currentIndex !== null ? s.tracks[s.currentIndex]?.id : undefined,
+  );
 
   // Master/detail navigation lifts out of the renderer into this layer.
   const [detail, setDetail] = useState<LibraryDetail | null>(null);
   const [artist, setArtist] = useState<string | null>(null);
+  const detailGenRef = useRef(0);
   useEffect(() => {
+    detailGenRef.current++;
     setDetail(null);
     setArtist(null);
-  }, [source, section]);
+  }, [source, section, connection]);
 
   const cards: LibraryCard[] = useMemo(() => {
     if (source === "server") {
@@ -146,6 +242,8 @@ export function useLibrary() {
         year: a.year,
         sub: `${a.year ? a.year + " · " : ""}${a.songCount ?? ""} ${a.songCount ? "tracks" : ""}`.trim(),
         cover: coverAt(a.coverUrl, 300),
+        nameLower: a.name.toLowerCase(),
+        artistLower: a.artist.toLowerCase(),
       }));
     }
     return localAlbums.map((a) => ({
@@ -155,6 +253,8 @@ export function useLibrary() {
       sub: `${a.songCount} tracks`,
       cover: null,
       localPath: a.tracks[0]?.path,
+      nameLower: a.name.toLowerCase(),
+      artistLower: a.artist.toLowerCase(),
     }));
   }, [source, subAlbums, localAlbums, serverSearchActive, searchResults]);
 
@@ -175,7 +275,7 @@ export function useLibrary() {
         name: path.slice(path.lastIndexOf("/") + 1) || path,
         tracks,
       }))
-      .sort((a, b) => a.name.localeCompare(b.name));
+      .sort((a, b) => collator.compare(a.name, b.name));
   }, [source, localAlbums]);
 
   /**
@@ -196,8 +296,62 @@ export function useLibrary() {
     for (const c of cards) counts.set(c.artist, (counts.get(c.artist) ?? 0) + 1);
     return [...counts.entries()]
       .map(([name, n]) => ({ name, n }))
-      .sort((a, b) => a.name.localeCompare(b.name));
+      .sort((a, b) => collator.compare(a.name, b.name));
   }, [cards]);
+
+  // Pre-sorted album list: cached per `cards` array & sort mode so repeat sort toggles are O(1).
+  const sortedCards: LibraryCard[] = useMemo(() => {
+    let bucket = sortCache.get(cards);
+    if (!bucket) {
+      bucket = {};
+      sortCache.set(cards, bucket);
+    }
+    let cached = bucket[sort];
+    if (!cached) {
+      cached = [...cards].sort((a, b) => compareLibraryCards(a, b, sort));
+      bucket[sort] = cached;
+    }
+    return cached;
+  }, [cards, sort]);
+
+  // Filtered + sorted albums for the main Albums grid.
+  const visibleCards: LibraryCard[] = useMemo(() => {
+    if (!query || serverSearchActive) return sortedCards;
+    return sortedCards.filter(
+      (c) =>
+        (c.nameLower ?? c.name.toLowerCase()).includes(query) ||
+        (c.artistLower ?? c.artist.toLowerCase()).includes(query),
+    );
+  }, [sortedCards, query, serverSearchActive]);
+
+  // Filtered + sorted albums when drilling into a single Artist.
+  const artistCards: LibraryCard[] = useMemo(
+    () => (artist ? sortedCards.filter((c) => c.artist === artist) : []),
+    [sortedCards, artist],
+  );
+
+  const visibleArtists: LibraryArtist[] = useMemo(
+    () => (query ? artists.filter((a) => a.name.toLowerCase().includes(query)) : artists),
+    [artists, query],
+  );
+
+  const visibleTracks: Track[] = useMemo(
+    () =>
+      query && !serverSearchActive
+        ? tracksIndex.filter((t) => trackLabel(t).toLowerCase().includes(query))
+        : tracksIndex,
+    [tracksIndex, query, serverSearchActive],
+  );
+
+  const visibleFolders: LibraryFolder[] = useMemo(
+    () => (query ? folders.filter((f) => f.name.toLowerCase().includes(query)) : folders),
+    [folders, query],
+  );
+
+  const visiblePlaylists = useMemo(
+    () => (query ? playlists.filter((p) => p.name.toLowerCase().includes(query)) : playlists),
+    [playlists, query],
+  );
 
   const capabilities: LibraryCapabilities = {
     // Local always has one. A server has one once the walk finds anything, and always while a
@@ -209,117 +363,146 @@ export function useLibrary() {
   };
 
   // ---- navigation ----
-  const openAlbum = async (id: string) => {
-    if (source === "server") {
-      const { album, tracks } = await useSubsonic.getState().openAlbum(id);
-      setDetail({
-        name: album.name,
-        artist: album.artist,
-        cover: coverAt(album.coverUrl, 600),
-        tracks,
-        from: artist ?? "Albums",
-      });
-    } else {
-      const a = useLocal.getState().openAlbum(id);
-      if (a)
-        setDetail({
-          name: a.name,
-          artist: a.artist,
-          cover: null,
-          coverPath: a.tracks[0]?.path,
-          tracks: a.tracks,
-          from: artist ?? "Albums",
-        });
-    }
-  };
-  const openPlaylist = async (id: string) => {
-    const { name, tracks } = await useSubsonic.getState().openPlaylist(id);
-    setDetail({ name, artist: "Playlist", cover: null, tracks, from: "Playlists" });
-  };
-  const openFolder = (folder: LibraryFolder) => {
+  /** Start a new detail load. The returned check is true until anything supersedes it. */
+  const claimDetail = useCallback(() => {
+    const gen = ++detailGenRef.current;
+    const { config } = useSubsonic.getState();
+    return () => gen === detailGenRef.current && config === useSubsonic.getState().config;
+  }, []);
+
+  const openAlbum = useCallback(
+    async (id: string) => {
+      const isCurrent = claimDetail();
+      const from = artist ?? "Albums";
+      if (source === "server") {
+        const sub = useSubsonic.getState();
+        const cached = sub.getCachedAlbum(id);
+        const known =
+          cached?.album ??
+          sub.albums.find((a) => a.id === id) ??
+          sub.searchResults?.albums.find((a) => a.id === id);
+        await loadDetail(
+          albumDetail(known, from, cached?.tracks),
+          async () => {
+            const { album, tracks } = await sub.openAlbum(id);
+            // Every answer signs its cover URL afresh. Keep the one already on screen unless
+            // the art itself changed, or each open would download the same image twice.
+            const { coverUrl } = known && known.coverArt === album.coverArt ? known : album;
+            return albumDetail({ ...album, coverUrl }, from, tracks);
+          },
+          isCurrent,
+          setDetail,
+        );
+      } else {
+        const a = useLocal.getState().openAlbum(id);
+        if (a)
+          setDetail({
+            name: a.name,
+            artist: a.artist,
+            cover: null,
+            coverPath: a.tracks[0]?.path,
+            tracks: a.tracks,
+            loading: false,
+            from,
+          });
+      }
+    },
+    [source, artist, claimDetail],
+  );
+
+  const openPlaylist = useCallback(
+    async (id: string) => {
+      const isCurrent = claimDetail();
+      const sub = useSubsonic.getState();
+      const cached = sub.getCachedPlaylist(id);
+      await loadDetail(
+        playlistDetail(
+          cached?.name ?? sub.playlists.find((p) => p.id === id)?.name,
+          cached?.tracks,
+        ),
+        async () => {
+          const { name, tracks } = await sub.openPlaylist(id);
+          return playlistDetail(name, tracks);
+        },
+        isCurrent,
+        setDetail,
+      );
+    },
+    [claimDetail],
+  );
+
+  const openFolder = useCallback((folder: LibraryFolder) => {
+    detailGenRef.current++;
     setDetail({
       name: folder.name,
       artist: "Folder",
       cover: null,
       coverPath: folder.tracks[0]?.path,
       tracks: folder.tracks,
+      loading: false,
       from: "Folders",
     });
-  };
-  const openArtist = (name: string) => setArtist(name);
-  const closeDetail = () => setDetail(null);
-  const closeArtist = () => setArtist(null);
+  }, []);
+  const openArtist = useCallback((name: string) => setArtist(name), []);
+  const closeDetail = useCallback(() => {
+    detailGenRef.current++;
+    setDetail(null);
+  }, []);
+  const closeArtist = useCallback(() => setArtist(null), []);
   /** Choose a local music folder (empty-state action). */
-  const pickFolder = () => void useLocal.getState().pickFolder();
-
-  // ---- selectors (pure; presentation calls these instead of re-deriving) ----
-  const sortCards = (list: LibraryCard[]) => {
-    const s = [...list];
-    if (sort === "name") s.sort((a, b) => a.name.localeCompare(b.name));
-    else if (sort === "year")
-      s.sort((a, b) => (b.year ?? 0) - (a.year ?? 0) || a.artist.localeCompare(b.artist));
-    else
-      s.sort(
-        (a, b) =>
-          a.artist.localeCompare(b.artist) ||
-          (a.year ?? 0) - (b.year ?? 0) ||
-          a.name.localeCompare(b.name),
-      );
-    return s;
-  };
-  /**
-   * Local filtering only. When the server did the filtering (`search3`), everything it returned
-   * is a match by definition — re-filtering here would wrongly drop hits the server matched on
-   * something we can't see (song title, genre, artist alias).
-   */
-  const matchesQuery = (c: LibraryCard) =>
-    serverSearchActive ||
-    !query ||
-    c.name.toLowerCase().includes(query) ||
-    c.artist.toLowerCase().includes(query);
+  const pickFolder = useCallback(() => void useLocal.getState().pickFolder(), []);
 
   // ---- play / queue actions + context-menu item builders ----
-  const tracksForCard = async (c: LibraryCard): Promise<Track[]> => {
-    if (source === "server") return (await useSubsonic.getState().openAlbum(c.id)).tracks;
-    return useLocal.getState().openAlbum(c.id)?.tracks ?? [];
-  };
-  const albumMenuItems = (c: LibraryCard): MenuItem[] => {
-    const items: MenuItem[] = [
-      { label: "Play album", onSelect: () => void tracksForCard(c).then((t) => playFrom(t, 0)) },
-      {
-        label: "Play next",
-        onSelect: () => void tracksForCard(c).then((t) => usePlayerStore.getState().playNext(t)),
-      },
-      {
-        label: "Add to queue",
-        onSelect: () => void tracksForCard(c).then((t) => usePlayerStore.getState().addToQueue(t)),
-      },
-    ];
-    // Instant Mix from album: server source only.
-    if (source === "server") {
-      items.push({ separator: true });
-      items.push({
-        label: "Instant Mix from album",
-        onSelect: () =>
-          void tracksForCard(c).then((tracks) => {
-            const seed = tracks[0];
-            if (seed?.subsonicId) {
-              void useSmartPlaylistStore.getState().instantMixFromTrack(seed.subsonicId, undefined);
-            }
-          }),
-      });
-    }
-    // Offline caching.
-    //
-    // Server albums only, and that gate belongs here rather than in the helper: a local
-    // album's card id addresses the local scan, so `getAlbum` (which the helper uses to
-    // find the album's tracks and their download URLs) has nothing to look up. Same
-    // distinction Instant Mix draws just above.
-    if (source === "server") {
-      items.push(...offlineAlbumMenuItems(c.id));
-    }
-    return items;
-  };
+  const tracksForCard = useCallback(
+    async (c: LibraryCard): Promise<Track[]> => {
+      if (source === "server") return (await useSubsonic.getState().openAlbum(c.id)).tracks;
+      return useLocal.getState().openAlbum(c.id)?.tracks ?? [];
+    },
+    [source],
+  );
+  const albumMenuItems = useCallback(
+    (c: LibraryCard): MenuItem[] => {
+      const items: MenuItem[] = [
+        { label: "Play album", onSelect: () => void tracksForCard(c).then((t) => playFrom(t, 0)) },
+        {
+          label: "Play next",
+          onSelect: () => void tracksForCard(c).then((t) => usePlayerStore.getState().playNext(t)),
+        },
+        {
+          label: "Add to queue",
+          onSelect: () =>
+            void tracksForCard(c).then((t) => usePlayerStore.getState().addToQueue(t)),
+        },
+      ];
+      // Instant Mix from album: server source only.
+      if (source === "server") {
+        items.push({ separator: true });
+        items.push({
+          label: "Instant Mix from album",
+          onSelect: () =>
+            void tracksForCard(c).then((tracks) => {
+              const seed = tracks[0];
+              if (seed?.subsonicId) {
+                void useSmartPlaylistStore
+                  .getState()
+                  .instantMixFromTrack(seed.subsonicId, undefined);
+              }
+            }),
+        });
+      }
+      // Offline caching.
+      //
+      // Server albums only, and that gate belongs here rather than in the helper: a local
+      // album's card id addresses the local scan, so `getAlbum` (which the helper uses to
+      // find the album's tracks and their download URLs) has nothing to look up. Same
+      // distinction Instant Mix draws just above.
+      if (source === "server") {
+        items.push(...offlineAlbumMenuItems(c.id));
+      }
+      return items;
+    },
+    [source, tracksForCard],
+  );
   const trackMenuItems = (tracks: Track[], i: number): MenuItem[] => {
     const track = tracks[i];
     const items: MenuItem[] = [
@@ -362,8 +545,8 @@ export function useLibrary() {
     albumsLoading,
     playlistStatus,
     refreshPlaylists,
-    /** A server-side search request is in flight. */
-    searching,
+    /** The server's answer to the current query is still to come. */
+    searching: searching || searchPending,
     /** The visible server list came from `search3`, not the browse list. */
     serverSearchActive,
     /** True while the server's track index is still being walked. */
@@ -372,10 +555,16 @@ export function useLibrary() {
     songsLoaded,
     // data
     cards,
+    visibleCards,
+    artistCards,
     folders,
+    visibleFolders,
     playlists,
+    visiblePlaylists,
     artists,
+    visibleArtists,
     tracksIndex,
+    visibleTracks,
     // nav
     detail,
     artist,
@@ -386,9 +575,6 @@ export function useLibrary() {
     closeDetail,
     closeArtist,
     pickFolder,
-    // selectors
-    sortCards,
-    matchesQuery,
     // actions / menus
     playFrom,
     albumMenuItems,

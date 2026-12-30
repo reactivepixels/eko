@@ -165,6 +165,24 @@ const MAX_ALBUMS = 300_000;
 export const MAX_SONGS = 100_000;
 
 /**
+ * The last loaded copy of each album and playlist, so reopening one can paint at once. Only a
+ * placeholder: `openAlbum` / `openPlaylist` always ask the server, because either can be edited
+ * there at any time.
+ */
+const MAX_DETAIL_CACHE = 200;
+const albumDetailCache = new Map<string, { album: SubAlbum; tracks: Track[] }>();
+const playlistDetailCache = new Map<string, { name: string; tracks: Track[] }>();
+
+function cacheSet<V>(cache: Map<string, V>, key: string, value: V) {
+  if (cache.has(key)) cache.delete(key);
+  cache.set(key, value);
+  if (cache.size > MAX_DETAIL_CACHE) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+}
+
+/**
  * The library state a freshly-connected server starts from.
  *
  * Spread into EVERY block that flips `connected: true`, and into `disconnect`. This exists as
@@ -174,6 +192,8 @@ export const MAX_SONGS = 100_000;
  * ran to correct it. A new object each call: these are state values, never shared.
  */
 function freshLibrary() {
+  albumDetailCache.clear();
+  playlistDetailCache.clear();
   return {
     playlists: [] as SubPlaylist[],
     playlistStatus: "idle" as const,
@@ -243,8 +263,8 @@ interface SubsonicState {
    */
   songsLoaded: boolean;
 
-  /** Server-side `search3` results. `null` = no active search (show the browse list). */
-  searchResults: { albums: SubAlbum[]; tracks: Track[] } | null;
+  /** Server-side `search3` results tagged with the normalized query that produced them. */
+  searchResults: { query: string; albums: SubAlbum[]; tracks: Track[] } | null;
   /** True while a search request is in flight (Navidrome can take 5–20s on huge libraries). */
   searching: boolean;
 
@@ -283,6 +303,10 @@ interface SubsonicState {
   loadSongs: () => Promise<void>;
 
   playAlbum: (id: string) => Promise<void>;
+  /** The last loaded copy, possibly out of date: something to show while `openAlbum` runs. */
+  getCachedAlbum: (id: string) => { album: SubAlbum; tracks: Track[] } | undefined;
+  /** As `getCachedAlbum`, for `openPlaylist`. */
+  getCachedPlaylist: (id: string) => { name: string; tracks: Track[] } | undefined;
   openAlbum: (id: string) => Promise<{ album: SubAlbum; tracks: Track[] }>;
   openPlaylist: (id: string) => Promise<{ name: string; tracks: Track[] }>;
   playTracks: (tracks: Track[], index: number) => void;
@@ -698,14 +722,24 @@ export const useSubsonic = create<SubsonicState>((set, get) => ({
     usePlayerStore.getState().setQueue(songs.map(toTrack), true);
   },
 
+  getCachedAlbum: (id) => albumDetailCache.get(id),
+
+  getCachedPlaylist: (id) => playlistDetailCache.get(id),
+
   openAlbum: async (id) => {
+    const gen = loadGen;
     const { album, songs } = await getAlbum(id);
-    return { album, tracks: songs.map(toTrack) };
+    const result = { album, tracks: songs.map(toTrack) };
+    if (gen === loadGen) cacheSet(albumDetailCache, id, result);
+    return result;
   },
 
   openPlaylist: async (id) => {
+    const gen = loadGen;
     const { name, songs } = await getPlaylist(id);
-    return { name, tracks: songs.map(toTrack) };
+    const result = { name, tracks: songs.map(toTrack) };
+    if (gen === loadGen) cacheSet(playlistDetailCache, id, result);
+    return result;
   },
 
   playTracks: (tracks, index) => {
@@ -734,6 +768,7 @@ export const useSubsonic = create<SubsonicState>((set, get) => ({
    */
   runSearch: async (q) => {
     const query = q.trim();
+    const normalized = query.toLowerCase();
     const gen = ++searchGen;
     if (!query) {
       set({ searchResults: null, searching: false });
@@ -743,11 +778,14 @@ export const useSubsonic = create<SubsonicState>((set, get) => ({
     try {
       const { albums, songs } = await search(query);
       if (gen !== searchGen) return; // superseded by a newer query
-      set({ searchResults: { albums, tracks: songs.map(toTrack) }, searching: false });
+      set({
+        searchResults: { query: normalized, albums, tracks: songs.map(toTrack) },
+        searching: false,
+      });
     } catch {
       if (gen !== searchGen) return;
       // Surface "no matches" rather than an error screen — search failing is not fatal.
-      set({ searchResults: { albums: [], tracks: [] }, searching: false });
+      set({ searchResults: { query: normalized, albums: [], tracks: [] }, searching: false });
     }
   },
 
