@@ -8,7 +8,9 @@
 //!   not say that a body is a cover.
 //! - **Expiry.** A cover is fetched again once it is [`TTL_SECS`] old, counted from when it
 //!   was fetched and not from when it was last shown. If that fetch fails, the old copy is
-//!   served and the failed response is not kept.
+//!   served and the failed response is not kept. There is no `Cache-Control` header because
+//!   WebKit ignores it here: it reuses an image from a custom scheme for as long as it has it
+//!   in memory, and only a new URL is sure to reach this cache.
 //! - **Size.** Both layers have a byte cap. Memory drops the least recently used cover, disk
 //!   the one fetched longest ago.
 //! - **Credentials.** The upstream URL carries the user name, salt and token. None of them
@@ -36,9 +38,6 @@ const DISK_CAP_BYTES: u64 = 256 * 1024 * 1024;
 
 /// How long a fetched cover is used before the server is asked again: 7 days.
 const TTL_SECS: u64 = 7 * 24 * 60 * 60;
-
-/// The longest the webview may reuse a cover without asking the proxy: 1 day.
-const WEBVIEW_MAX_AGE_SECS: u64 = 24 * 60 * 60;
 
 /// Pooled connections serve bursts, such as scrolling the album grid. Keeping them any
 /// longer risks reusing one that died while the Mac slept or changed network.
@@ -101,23 +100,19 @@ struct Cover {
 }
 
 impl Cover {
-    /// Seconds until this cover has to be fetched again, 0 once it has expired. A fetch time
-    /// in the future means the clock was wrong at some point, and counts as expired.
-    fn remaining_secs(&self, now: u64) -> u64 {
+    /// A fetch time in the future means the clock was wrong at some point, and counts as
+    /// expired.
+    fn is_fresh(&self, now: u64) -> bool {
         now.checked_sub(self.fetched_at)
-            .map_or(0, |age| TTL_SECS.saturating_sub(age))
+            .is_some_and(|age| age < TTL_SECS)
     }
 
-    fn response(&self, now: u64) -> Result<Response<Vec<u8>>, BoxError> {
-        // The webview's own copy must not outlive ours, so near the end of the TTL it gets
-        // only what is left. For an expired cover that is 0, and the next view asks again.
-        let max_age = self.remaining_secs(now).min(WEBVIEW_MAX_AGE_SECS);
+    fn response(&self) -> Result<Response<Vec<u8>>, BoxError> {
         Ok(Response::builder()
             .status(StatusCode::OK)
             .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
             .header(header::CONTENT_TYPE, &self.content_type)
             .header(header::CONTENT_LENGTH, self.bytes.len())
-            .header(header::CACHE_CONTROL, format!("private, max-age={max_age}"))
             .body(self.bytes.clone())?)
     }
 }
@@ -357,8 +352,8 @@ impl CoverCache {
         now: u64,
     ) -> Result<Response<Vec<u8>>, BoxError> {
         let cached = self.lookup(key).await;
-        if let Some(cover) = cached.as_ref().filter(|c| c.remaining_secs(now) > 0) {
-            return cover.response(now);
+        if let Some(cover) = cached.as_ref().filter(|c| c.is_fresh(now)) {
+            return cover.response();
         }
         let timeout = if cached.is_some() {
             REFRESH_TIMEOUT
@@ -369,9 +364,9 @@ impl CoverCache {
             (Ok(Fetched::Cover(cover)), _) => {
                 let cover = Arc::new(cover);
                 self.store(key, &cover).await;
-                cover.response(now)
+                cover.response()
             }
-            (_, Some(expired)) => expired.response(now),
+            (_, Some(expired)) => expired.response(),
             (Ok(Fetched::Other(response)), None) => Ok(response),
             (Err(e), None) => Err(e),
         }
@@ -625,7 +620,6 @@ mod tests {
             let response = get(&cache, &url, NOW).unwrap();
             assert_eq!(response.status(), reply.0);
             assert_eq!(response.body(), reply.2);
-            assert_eq!(header_of(&response, header::CACHE_CONTROL), None);
             assert!(files_in(dir.path()).is_empty(), "{reply:?} was saved");
 
             // The next request reaches the server again and gets the real cover.
@@ -701,28 +695,15 @@ mod tests {
             let response = get(&cache_in(dir.path()), &url, NOW + TTL_SECS).unwrap();
             assert_eq!(response.status(), 200);
             assert_eq!(response.body(), JPEG.2);
-            assert_eq!(
-                header_of(&response, header::CACHE_CONTROL),
-                Some("private, max-age=0")
-            );
         }
         // Without an old copy, a failed fetch is an error.
         assert!(get(&cache_in(dir.path()), &cover_url(&server, "al-2"), NOW).is_err());
     }
 
     #[test]
-    fn the_webview_never_keeps_a_cover_past_its_expiry() {
-        let max_age = |now| {
-            let response = cover(1, NOW).response(now).unwrap();
-            header_of(&response, header::CACHE_CONTROL)
-                .unwrap()
-                .to_string()
-        };
-        assert_eq!(max_age(NOW), "private, max-age=86400");
-        assert_eq!(max_age(NOW + TTL_SECS - 60), "private, max-age=60");
-        assert_eq!(max_age(NOW + TTL_SECS), "private, max-age=0");
-        // Fetched "tomorrow": the clock was wrong, so don't trust it.
-        assert_eq!(max_age(NOW - 1), "private, max-age=0");
+    fn a_cover_fetched_in_the_future_counts_as_expired() {
+        assert!(cover(1, NOW).is_fresh(NOW));
+        assert!(!cover(1, NOW + 1).is_fresh(NOW));
     }
 
     // ── Caps ──
