@@ -9,8 +9,9 @@ import {
 
 /**
  * Scrolls its text horizontally when it overflows. By default it scrolls on its own; with
- * `hover`, it stays idle until its ancestor `.card` is hovered, measuring overflow lazily on
- * pointer entry so large album grids pay zero layout-reflow or ResizeObserver cost on mount.
+ * `hover`, it stays still (ellipsis, CSS only) and only scrolls when an ancestor `.card` is
+ * hovered. Overflow is measured on pointer entry, so large album grids pay no layout or
+ * ResizeObserver cost on mount.
  */
 export function Marquee({
   text,
@@ -29,15 +30,21 @@ export function Marquee({
     const w = wrap.current,
       i = inner.current;
     if (!w || !i) return;
+    if (hover) {
+      // Any overflow, even a fraction of a pixel, puts characters behind the ellipsis, so
+      // hovering has to reveal it. scrollWidth rounds, and is 0 for the inline idle text.
+      setDist(Math.max(0, i.getBoundingClientRect().width - w.getBoundingClientRect().width));
+      return;
+    }
     const over = i.scrollWidth - w.clientWidth;
     setDist(over > 4 ? over : 0);
-  }, []);
+  }, [hover]);
 
   // Always-on marquees (deck/transport/mini player — 1-2 instances) measure eagerly and
   // track resizes. Hover marquees (thousands of album cards) skip eager measurement.
   useLayoutEffect(() => {
     if (hover) {
-      setDist((prev) => (prev === 0 ? prev : 0));
+      setDist(0); // drop the previous text's distance; the next hover measures again
       return;
     }
     measure();
@@ -62,9 +69,7 @@ export function Marquee({
       ? ({ ["--mqdist" as string]: `${dist}px`, ["--mqdur" as string]: `${dur}s` } as CSSProperties)
       : undefined;
 
-  const wrapClass = ["marquee", hover ? "mq-hover" : "", dist > 0 ? "mq-over" : "", className ?? ""]
-    .filter(Boolean)
-    .join(" ");
+  const wrapClass = ["marquee", hover ? "mq-hover" : "", className ?? ""].filter(Boolean).join(" ");
   return (
     <div ref={wrap} className={wrapClass}>
       <span

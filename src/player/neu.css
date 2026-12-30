@@ -2127,7 +2127,6 @@ body {
   white-space: nowrap;
 }
 .marquee-inner.scroll {
-  will-change: transform;
   animation: mq var(--mqdur, 12s) ease-in-out infinite;
 }
 @keyframes mq {
@@ -2144,22 +2143,22 @@ body {
     transform: translateX(0);
   }
 }
-/* hover variant: idle = ellipsis/soft right-edge fade, scrolls only when the card is hovered */
-.mq-hover .marquee-inner.scroll {
-  will-change: auto;
+/* hover variant: idle = ellipsis, scrolls only when the card is hovered. The idle text is inline
+   because text-overflow never truncates an inline-block. It needs no measuring, so cards look the
+   same before and after their first hover. */
+.mq-hover {
+  text-overflow: ellipsis;
+}
+.mq-hover .marquee-inner {
+  display: inline;
   animation: none;
 }
-.mq-hover.mq-over {
-  -webkit-mask-image: linear-gradient(90deg, #000 84%, transparent);
-  mask-image: linear-gradient(90deg, #000 84%, transparent);
-}
-.card:hover .mq-hover .marquee-inner.scroll {
-  will-change: transform;
-  animation: mq var(--mqdur, 12s) ease-in-out infinite;
-}
-.card:hover .mq-hover.mq-over {
-  -webkit-mask-image: none;
-  mask-image: none;
+/* With reduced motion the ellipsis stays on hover: there is no scroll to reveal the rest. */
+@media (prefers-reduced-motion: no-preference) {
+  .card:hover .mq-hover .marquee-inner.scroll {
+    display: inline-block;
+    animation: mq var(--mqdur, 12s) ease-in-out infinite;
+  }
 }
 
 /* dropdown menu — verbatim from kit-porcelain .menu/.mi (placement stays per-use inline,
