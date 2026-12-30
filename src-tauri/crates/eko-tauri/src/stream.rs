@@ -6,8 +6,12 @@
 //! (and when seeking). Because the bytes are served same-origin with `Access-Control-
 //! Allow-Origin: *`, the `<audio>` element is never cross-origin tainted, so the Web Audio
 //! EQ + spectrum keep working — unlike pointing `<audio>` straight at Navidrome.
+//!
+//! Cover art comes through here too, and is answered by [`crate::cover_cache`].
 
 use tauri::http::{header, Response, StatusCode};
+
+use crate::cover_cache::{self, CoverCache};
 
 /// Bytes served per response. Small enough that the first chunk arrives fast, large
 /// enough to avoid an excessive number of follow-up range requests.
@@ -19,7 +23,7 @@ const CHUNK: u64 = 1024 * 1024;
 /// Subsonic spec defines it as a video frame dimension (`"640x480"`) — pushing a bare
 /// pixel count onto an audio stream URL would be at best ignored and at worst a 400 on
 /// every track. So the size only ever rides on `getCoverArt`.
-const COVER_ART_PATH_SUFFIX: &str = "/getCoverArt";
+pub(crate) const COVER_ART_PATH_SUFFIX: &str = "/getCoverArt";
 
 /// Apply the cover-art `size` from the OUTER `stream://` URL to the upstream request.
 ///
@@ -83,8 +87,9 @@ pub async fn proxy(
     uri: String,
     range: Option<String>,
     allowed: Option<String>,
+    covers: &CoverCache,
 ) -> Response<Vec<u8>> {
-    match fetch(uri, range, allowed).await {
+    match fetch(uri, range, allowed, covers).await {
         Ok(r) => r,
         Err(_) => Response::builder()
             .status(StatusCode::BAD_GATEWAY)
@@ -98,6 +103,7 @@ async fn fetch(
     uri: String,
     range: Option<String>,
     allowed: Option<String>,
+    covers: &CoverCache,
 ) -> Result<Response<Vec<u8>>, Box<dyn std::error::Error + Send + Sync>> {
     let parsed = url::Url::parse(&uri)?;
     let src = parsed
@@ -121,6 +127,11 @@ async fn fetch(
 
     // Cover art only: fold the outer `?size=N` (or the default) into the upstream URL.
     apply_cover_size(&mut src_url, &parsed);
+    if let Some(key) = cover_cache::cache_key(&src_url) {
+        return covers
+            .respond(&src_url, &key, cover_cache::unix_now())
+            .await;
+    }
 
     // Where to start: the first number in `bytes=START-END` (or 0 for the initial load).
     let start: u64 = range
