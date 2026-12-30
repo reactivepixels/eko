@@ -188,6 +188,7 @@ share one playback path.
 │  player/        (eko-core) engine-owned queue and track advance      │
 │  offline.rs     (eko-core) offline cache                             │
 │  stream.rs      (eko-tauri) stream:// proxy                          │
+│  cover_cache.rs (eko-tauri) cover-art cache behind the proxy         │
 │  lib.rs, commands/ (eko-tauri) Tauri builder, native menus, IPC      │
 └──────────────────────────────────┬────────────────────────────────────┘
                                    │  Tauri invoke / events (IPC)

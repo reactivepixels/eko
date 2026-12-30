@@ -1,6 +1,7 @@
 #[cfg(target_os = "macos")]
 mod broadcast;
 mod commands;
+mod cover_cache;
 #[cfg(target_os = "macos")]
 mod media;
 mod player;
@@ -363,8 +364,10 @@ pub fn run() {
                 .lock()
                 .unwrap()
                 .clone();
+            let app = ctx.app_handle().clone();
             tauri::async_runtime::spawn(async move {
-                responder.respond(stream::proxy(uri, range, allowed).await);
+                let covers = app.state::<cover_cache::CoverCache>();
+                responder.respond(stream::proxy(uri, range, allowed, &covers).await);
             });
         })
         .setup(|app| {
@@ -422,12 +425,12 @@ pub fn run() {
             // is verbatim what `OfflineCache::init` used to run against the handle —
             // changing it would silently relocate every existing user's offline library.
             // `init` still appends the `offline/` subdirectory itself.
-            let cache_dir = h
-                .path()
-                .app_cache_dir()
-                .unwrap_or_else(|_| std::path::PathBuf::from("."));
-            stream::init_cover_cache(cache_dir.clone());
-            app.manage(eko_core::offline::OfflineCache::init(cache_dir));
+            app.manage(eko_core::offline::OfflineCache::init(
+                h.path()
+                    .app_cache_dir()
+                    .unwrap_or_else(|_| std::path::PathBuf::from(".")),
+            ));
+            app.manage(cover_cache::CoverCache::new(h.path().app_cache_dir().ok()));
 
             Ok(())
         })
