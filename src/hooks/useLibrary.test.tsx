@@ -154,6 +154,8 @@ describe("server search query matching", () => {
     renderToStaticMarkup(<Probe />);
     expect(snap!.serverSearchActive).toBe(false);
     expect(snap!.visibleCards.map((c) => c.id)).toEqual(["a1"]);
+    // Still waiting, even before the debounce sends the request.
+    expect(snap!.searching).toBe(true);
 
     // Once search3 completes for "amber", server results take over.
     useSubsonic.setState({
@@ -166,5 +168,6 @@ describe("server search query matching", () => {
     renderToStaticMarkup(<Probe />);
     expect(snap!.serverSearchActive).toBe(true);
     expect(snap!.visibleCards.map((c) => c.id)).toEqual(["a9"]);
+    expect(snap!.searching).toBe(false);
   });
 });

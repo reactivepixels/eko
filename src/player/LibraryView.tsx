@@ -234,9 +234,11 @@ export function LibraryView() {
               </div>
             </div>
           ) : (
+            // Keyed by position: a playlist can hold the same song twice, and with repeated
+            // keys React leaves old rows behind when the refetched tracks replace these.
             detail.tracks.map((t, i) => (
               <div
-                key={t.id}
+                key={i}
                 className={`trow${t.id === curId ? " playing" : ""}`}
                 onClick={() => lib.playFrom(detail.tracks, i)}
                 onContextMenu={trackMenu(detail.tracks, i)}

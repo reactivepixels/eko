@@ -1,9 +1,11 @@
 /** The album / playlist page in each load state. Server-side render, no DOM. */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Children, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { LibraryView } from "./LibraryView";
 import type { LibraryDetail } from "../hooks/useLibrary";
+import type { Track } from "../types";
 
 const page = vi.hoisted(() => ({ detail: null as LibraryDetail | null }));
 vi.mock("../hooks/useLibrary", async (importOriginal) => {
@@ -41,6 +43,27 @@ describe("detail page", () => {
     page.detail = { ...detail, loading: true };
     expect(html()).toContain("Loading tracks…");
     expect(html()).not.toContain("0 tracks");
+  });
+
+  it("gives every row its own key when a playlist repeats a song", () => {
+    // With repeated keys, rows from the cached copy stay on screen after the refetch.
+    const song = (id: string) => ({ id, title: id }) as Track;
+    page.detail = { ...detail, tracks: [song("a"), song("a"), song("b")] };
+    const keys: (string | null)[] = [];
+    const visit = (node: ReactNode) =>
+      Children.forEach(node, (child) => {
+        if (!isValidElement<{ className?: string; children?: ReactNode }>(child)) return;
+        if (child.props.className === "tracklist")
+          keys.push(...(child.props.children as ReactElement[]).map((row) => row.key));
+        visit(child.props.children);
+      });
+    function Probe() {
+      visit(LibraryView());
+      return null;
+    }
+    renderToStaticMarkup(<Probe />);
+    expect(keys).toHaveLength(3);
+    expect(new Set(keys).size).toBe(3);
   });
 
   it("still reports a playlist that really is empty", () => {

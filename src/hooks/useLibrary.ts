@@ -163,6 +163,9 @@ export function useLibrary() {
   const serverSongs = useSubsonic((s) => s.songs);
   const songsLoading = useSubsonic((s) => s.songsLoading);
   const songsLoaded = useSubsonic((s) => s.songsLoaded);
+  // Every connect stores a new `config` object, so this also changes on a reconnect: search
+  // results, album ids and playlist ids from the previous connection mean nothing to the next.
+  const connection = useSubsonic((s) => (source === "server" ? s.config : null));
 
   /**
    * Debounced server-side search. Local libraries filter in memory (instant, no request), but a
@@ -183,7 +186,7 @@ export function useLibrary() {
     }
     const t = setTimeout(() => void runSearch(immediateQuery), 350);
     return () => clearTimeout(t);
-  }, [immediateQuery, source, connected]);
+  }, [immediateQuery, source, connected, connection]);
 
   /**
    * Build the server's track index the first time Tracks is opened — not on connect.
@@ -206,6 +209,9 @@ export function useLibrary() {
    */
   const serverSearchActive =
     source === "server" && !!query && searchResults !== null && searchResults.query === query;
+  // Covers the debounce as well as the request, so a list that is empty until the answer
+  // arrives reads as "Searching…" and not as "No matches."
+  const searchPending = connected && source === "server" && !!query && !serverSearchActive;
   const localAlbums = useLocal((s) => s.albums);
   const localStatus = useLocal((s) => s.status);
   const localRoot = useLocal((s) => s.rootName);
@@ -219,9 +225,6 @@ export function useLibrary() {
   const [detail, setDetail] = useState<LibraryDetail | null>(null);
   const [artist, setArtist] = useState<string | null>(null);
   const detailGenRef = useRef(0);
-  // Every connect stores a new `config` object, so this also changes on a reconnect: album and
-  // playlist ids from the previous connection mean nothing to the next server.
-  const connection = useSubsonic((s) => (source === "server" ? s.config : null));
   useEffect(() => {
     detailGenRef.current++;
     setDetail(null);
@@ -382,7 +385,10 @@ export function useLibrary() {
           albumDetail(known, from, cached?.tracks),
           async () => {
             const { album, tracks } = await sub.openAlbum(id);
-            return albumDetail(album, from, tracks);
+            // Every answer signs its cover URL afresh. Keep the one already on screen unless
+            // the art itself changed, or each open would download the same image twice.
+            const { coverUrl } = known && known.coverArt === album.coverArt ? known : album;
+            return albumDetail({ ...album, coverUrl }, from, tracks);
           },
           isCurrent,
           setDetail,
@@ -539,8 +545,8 @@ export function useLibrary() {
     albumsLoading,
     playlistStatus,
     refreshPlaylists,
-    /** A server-side search request is in flight. */
-    searching,
+    /** The server's answer to the current query is still to come. */
+    searching: searching || searchPending,
     /** The visible server list came from `search3`, not the browse list. */
     serverSearchActive,
     /** True while the server's track index is still being walked. */
