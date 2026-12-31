@@ -8,6 +8,22 @@ The project is pre-1.0: the API and feature set are still settling.
 
 ## [Unreleased]
 
+## [0.5.7] - 2026-12-31
+
+### Added
+- **EKO keeps a copy of your album covers.** They load without asking your server every time, and
+  are refreshed after 7 days. They take up 256 MB at most.
+
+### Changed
+- **Big libraries are much faster.** EKO now draws only the albums, tracks and queue rows you can
+  see, so scrolling, sorting and moving between views stay quick with thousands of albums.
+- **Search keeps up with your typing.** Results narrow as you type, before the server has answered.
+- **Albums and playlists open straight away.** The songs load in the background. If they can't be
+  loaded, EKO says so and offers a Retry button.
+- **Long album titles now end in an ellipsis.** Hover over one to scroll the full title.
+
+Thanks to @sghael for all of these.
+
 ## [0.5.6] - 2026-12-27
 
 ### Added
