@@ -1,53 +1,145 @@
-import { memo, useCallback, type MouseEvent } from "react";
+import { memo, useCallback, type MouseEvent, type ReactNode } from "react";
 import { formatTime, trackLabel } from "../lib/format";
 import { LocalCover } from "./LocalCover";
 import { Marquee } from "./Marquee";
 import { useContextMenu } from "./ContextMenu";
-import { useLibrary, type LibraryCard } from "../hooks/useLibrary";
+import {
+  useLibrary,
+  type LibraryArtist,
+  type LibraryCard,
+  type LibraryFolder,
+} from "../hooks/useLibrary";
+import { useVirtualWindow } from "../hooks/useVirtualWindow";
 import { OfflineView } from "../offline/OfflinePanel";
 import { SmartPlaylistsView } from "../smartPlaylists/SmartPlaylistsView";
+import type { Track } from "../types";
 
-/**
- * Memoized album grid so unrelated `LibraryView` state changes (context-menu open/close,
- * `currentTrackId` advancing during playback) never re-render thousands of album cards.
- */
+/** Memoized so context-menu and playing-track changes never re-render the cards. */
 const AlbumGrid = memo(function AlbumGrid({
   list,
   query,
+  scrollKey,
   onOpenAlbum,
   onContextMenu,
 }: {
   list: LibraryCard[];
   query: string;
+  scrollKey: string;
   onOpenAlbum: (id: string) => void;
   onContextMenu: (c: LibraryCard, e: MouseEvent) => void;
 }) {
+  const { containerRef, sliceRef, startIndex, endIndex, offsetTop, totalHeight } = useVirtualWindow(
+    list.length,
+    { overscan: 3, scrollKey },
+  );
+  const slice = list.slice(startIndex, endIndex);
   if (list.length === 0) {
     return <div className="empty">{query ? "No matches." : "No albums found."}</div>;
   }
   return (
-    <div className="grid">
-      {list.map((c) => (
+    <div ref={containerRef} className="grid">
+      <div style={{ height: totalHeight, position: "relative" }}>
         <div
-          key={c.id}
-          className="card"
-          onClick={() => onOpenAlbum(c.id)}
-          onContextMenu={(e) => onContextMenu(c, e)}
+          ref={sliceRef}
+          className="grid-slice"
+          style={{ transform: `translateY(${offsetTop}px)` }}
         >
-          <div className="cover">
-            {c.cover ? (
-              <img src={c.cover} alt="" />
-            ) : c.localPath ? (
-              <LocalCover path={c.localPath} />
-            ) : null}
-          </div>
-          <Marquee className="ct" text={c.name} hover />
-          <div className="ca">{c.artist}</div>
+          {slice.map((c) => (
+            <div
+              key={c.id}
+              className="card"
+              onClick={() => onOpenAlbum(c.id)}
+              onContextMenu={(e) => onContextMenu(c, e)}
+            >
+              <div className="cover">
+                {c.cover ? (
+                  <img src={c.cover} alt="" loading="lazy" decoding="async" />
+                ) : c.localPath ? (
+                  <LocalCover path={c.localPath} />
+                ) : null}
+              </div>
+              <Marquee className="ct" text={c.name} hover />
+              <div className="ca">{c.artist}</div>
+            </div>
+          ))}
         </div>
-      ))}
+      </div>
     </div>
   );
 });
+
+function VirtualTrackList({
+  tracks,
+  curId,
+  numbered,
+  onPlay,
+  onContextMenu,
+}: {
+  tracks: Track[];
+  curId: string | undefined;
+  numbered?: boolean;
+  onPlay: (tracks: Track[], i: number) => void;
+  onContextMenu: (tracks: Track[], i: number) => (e: MouseEvent) => void;
+}) {
+  const { containerRef, sliceRef, startIndex, endIndex, offsetTop, totalHeight } = useVirtualWindow(
+    tracks.length,
+  );
+  const slice = tracks.slice(startIndex, endIndex);
+  return (
+    <div ref={containerRef} className="tracklist">
+      <div style={{ height: totalHeight, position: "relative" }}>
+        <div ref={sliceRef} style={{ transform: `translateY(${offsetTop}px)` }}>
+          {slice.map((t, offset) => {
+            const i = startIndex + offset;
+            // Keyed by position: a playlist can hold the same song twice, and with repeated keys
+            // React leaves old rows behind when it scrolls or the refetched tracks replace these.
+            return (
+              <div
+                key={i}
+                className={`trow${t.id === curId ? " playing" : ""}`}
+                onClick={() => onPlay(tracks, i)}
+                onContextMenu={onContextMenu(tracks, i)}
+              >
+                {numbered && <span className="n">{String(i + 1).padStart(2, "0")}</span>}
+                <span className="tt">{trackLabel(t)}</span>
+                <span className="du">{formatTime(t.duration)}</span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function VirtualSimpleList<T>({
+  items,
+  scrollKey,
+  getKey,
+  renderRow,
+}: {
+  items: T[];
+  scrollKey: string;
+  getKey: (item: T) => string;
+  renderRow: (item: T) => ReactNode;
+}) {
+  const { containerRef, sliceRef, startIndex, endIndex, offsetTop, totalHeight } = useVirtualWindow(
+    items.length,
+    { scrollKey },
+  );
+  const slice = items.slice(startIndex, endIndex);
+  return (
+    <div ref={containerRef} className="tracklist">
+      <div style={{ height: totalHeight, position: "relative" }}>
+        <div ref={sliceRef} style={{ transform: `translateY(${offsetTop}px)` }}>
+          {slice.map((item) => (
+            <div key={getKey(item)}>{renderRow(item)}</div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 /**
  * Porcelain library surface: pure presentation over the shared `useLibrary()` brain.
@@ -92,6 +184,9 @@ export function LibraryView() {
     detail,
     artist,
   } = lib;
+
+  // Back from an album, artist, folder or playlist returns to the same place in this list.
+  const scrollKey = `${source}/${section}/${artist ?? ""}`;
 
   // ---- offline section ----
   if (section === "offline") return <OfflineView />;
@@ -158,7 +253,7 @@ export function LibraryView() {
         <div className="detail-head">
           <div className="art">
             {detail.cover ? (
-              <img src={detail.cover} alt="" />
+              <img src={detail.cover} alt="" decoding="async" />
             ) : detail.coverPath ? (
               <LocalCover path={detail.coverPath} />
             ) : null}
@@ -217,39 +312,30 @@ export function LibraryView() {
             </div>
           </div>
         </div>
-        <div className="tracklist">
-          {detail.loading ? (
-            <div className="empty">Loading tracks…</div>
-          ) : detail.retry ? (
-            <div className="empty">
-              <div>
-                Couldn't load tracks.{" "}
-                <button
-                  className="pillbtn"
-                  onKeyDown={(e) => e.stopPropagation()}
-                  onClick={detail.retry}
-                >
-                  Retry
-                </button>
-              </div>
-            </div>
-          ) : (
-            // Keyed by position: a playlist can hold the same song twice, and with repeated
-            // keys React leaves old rows behind when the refetched tracks replace these.
-            detail.tracks.map((t, i) => (
-              <div
-                key={i}
-                className={`trow${t.id === curId ? " playing" : ""}`}
-                onClick={() => lib.playFrom(detail.tracks, i)}
-                onContextMenu={trackMenu(detail.tracks, i)}
+        {detail.loading ? (
+          <div className="empty">Loading tracks…</div>
+        ) : detail.retry ? (
+          <div className="empty">
+            <div>
+              Couldn't load tracks.{" "}
+              <button
+                className="pillbtn"
+                onKeyDown={(e) => e.stopPropagation()}
+                onClick={detail.retry}
               >
-                <span className="n">{String(i + 1).padStart(2, "0")}</span>
-                <span className="tt">{trackLabel(t)}</span>
-                <span className="du">{formatTime(t.duration)}</span>
-              </div>
-            ))
-          )}
-        </div>
+                Retry
+              </button>
+            </div>
+          </div>
+        ) : (
+          <VirtualTrackList
+            tracks={detail.tracks}
+            curId={curId}
+            numbered
+            onPlay={lib.playFrom}
+            onContextMenu={trackMenu}
+          />
+        )}
         {menu}
       </div>
     );
@@ -277,6 +363,7 @@ export function LibraryView() {
       <AlbumGrid
         list={list}
         query={query}
+        scrollKey={scrollKey}
         onOpenAlbum={handleOpenAlbum}
         onContextMenu={handleAlbumContextMenu}
       />
@@ -314,16 +401,19 @@ export function LibraryView() {
         {visibleArtists.length === 0 ? (
           <div className="empty">{query ? "No matches." : "No artists found."}</div>
         ) : (
-          <div className="tracklist">
-            {visibleArtists.map((a) => (
-              <div key={a.name} className="trow" onClick={() => lib.openArtist(a.name)}>
+          <VirtualSimpleList
+            items={visibleArtists}
+            scrollKey={scrollKey}
+            getKey={(a: LibraryArtist) => a.name}
+            renderRow={(a) => (
+              <div className="trow" onClick={() => lib.openArtist(a.name)}>
                 <span className="tt">{a.name}</span>
                 <span className="du">
                   {a.n} {a.n === 1 ? "album" : "albums"}
                 </span>
               </div>
-            ))}
-          </div>
+            )}
+          />
         )}
       </div>
     );
@@ -354,20 +444,15 @@ export function LibraryView() {
         ) : visibleTracks.length === 0 ? (
           <div className="empty">{query ? "No matches." : "No tracks."}</div>
         ) : (
-          <div className="tracklist">
-            {visibleTracks.map((t, i) => (
-              <div
-                key={t.id}
-                className={`trow${t.id === curId ? " playing" : ""}`}
-                onClick={() => lib.playFrom(visibleTracks, i)}
-                onContextMenu={trackMenu(visibleTracks, i)}
-              >
-                <span className="tt">{trackLabel(t)}</span>
-                <span className="du">{formatTime(t.duration)}</span>
-              </div>
-            ))}
+          <>
+            <VirtualTrackList
+              tracks={visibleTracks}
+              curId={curId}
+              onPlay={lib.playFrom}
+              onContextMenu={trackMenu}
+            />
             {menu}
-          </div>
+          </>
         )}
       </div>
     );
@@ -386,14 +471,17 @@ export function LibraryView() {
         {visibleFolders.length === 0 ? (
           <div className="empty">{query ? "No matches." : "No folders."}</div>
         ) : (
-          <div className="tracklist">
-            {visibleFolders.map((f) => (
-              <div key={f.path} className="trow" onClick={() => lib.openFolder(f)}>
+          <VirtualSimpleList
+            items={visibleFolders}
+            scrollKey={scrollKey}
+            getKey={(f: LibraryFolder) => f.path}
+            renderRow={(f) => (
+              <div className="trow" onClick={() => lib.openFolder(f)}>
                 <span className="tt">{f.name}</span>
                 <span className="du">{f.tracks.length} tracks</span>
               </div>
-            ))}
-          </div>
+            )}
+          />
         )}
       </div>
     );
@@ -424,16 +512,19 @@ export function LibraryView() {
         {visiblePlaylists.length === 0 ? (
           <div className="empty">{query ? "No matches." : "No playlists on your server."}</div>
         ) : (
-          <div className="tracklist">
-            {visiblePlaylists.map((p) => (
-              <div key={p.id} className="trow" onClick={() => void lib.openPlaylist(p.id)}>
+          <VirtualSimpleList
+            items={visiblePlaylists}
+            scrollKey={scrollKey}
+            getKey={(p) => p.id}
+            renderRow={(p) => (
+              <div className="trow" onClick={() => void lib.openPlaylist(p.id)}>
                 <span className="tt">{p.name}</span>
                 <span className="du">
                   {p.songCount ?? ""} {p.songCount ? "tracks" : ""}
                 </span>
               </div>
-            ))}
-          </div>
+            )}
+          />
         )}
       </div>
     );
